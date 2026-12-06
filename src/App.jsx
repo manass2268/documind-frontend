@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { BrowserRouter as Router, Routes, Route, Outlet, useLocation, Navigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
+import { Analytics } from "@vercel/analytics/react";
+import { SpeedInsights } from "@vercel/speed-insights/react";
 
 // --- Firebase Imports ---
 import { auth } from "./firebase"; 
@@ -47,7 +49,7 @@ import TrainerDashboard from "./pages/TrainerDashboard";
 const ContentStudio = () => <div className="p-6 text-2xl font-bold text-slate-800">AI Content Studio</div>;
 const AiBehavior = () => <div className="p-6 text-2xl font-bold text-slate-800">AI Behavior Control</div>;
 const StudentList = () => <div className="p-6 text-2xl font-bold text-slate-800">Student Management</div>;
-const Analytics = () => <div className="p-6 text-2xl font-bold text-slate-800">Performance Analytics</div>;
+const AnalyticsPage = () => <div className="p-6 text-2xl font-bold text-slate-800">Performance Analytics</div>;
 
 // 🚀 SMART SCROLL TO TOP (Hash Support Ke Saath)
 const ScrollToTop = () => {
@@ -193,7 +195,7 @@ export default function App() {
             <Route path="assignments" element={<div className="p-6 text-2xl font-bold text-slate-800">Assignments</div>} />
             <Route path="assessments" element={<div className="p-6 text-2xl font-bold text-slate-800">Assessments</div>} />
             <Route path="subjective-grading" element={<div className="p-6 text-2xl font-bold text-slate-800">Subjective Grading</div>} />
-            <Route path="analytics" element={<Analytics />} />
+            <Route path="analytics" element={<AnalyticsPage />} />
             <Route path="reports" element={<div className="p-6 text-2xl font-bold text-slate-800">Reports</div>} />
             <Route path="settings" element={<div className="p-6 text-2xl font-bold text-slate-800">Trainer Settings</div>} />
           </Route>
@@ -202,6 +204,8 @@ export default function App() {
           <Route path="*" element={<div className="flex items-center justify-center h-screen text-2xl font-bold text-slate-500">404 - Page Not Found</div>} />
           
         </Routes>
+        <Analytics />
+        <SpeedInsights />
       </div>
     </Router>
   );
