@@ -3,17 +3,30 @@ import { Link, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
   Mail, Lock, Eye, EyeOff, User, BookOpen, Shield,
-  ArrowRight, Check, Loader2, ChevronDown, ShieldCheck, ShieldAlert
+  ArrowRight, Check, Loader2, ChevronDown, ShieldCheck
 } from "lucide-react";
 import DocumindLogo from "../assets/logo.png";
 
 import { auth, googleProvider, db } from "../firebase"; 
-// 🔥 UPDATE 1: Added EmailAuthProvider & reauthenticateWithCredential
-import { signInWithEmailAndPassword, signInWithPopup, onAuthStateChanged, signOut, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from "firebase/auth";
-import { doc, getDoc, updateDoc, collection, collectionGroup, query, where, getDocs } from "firebase/firestore"; 
+import { 
+  signInWithEmailAndPassword, 
+  signInWithPopup, 
+  onAuthStateChanged, 
+  signOut, 
+  updatePassword, 
+  EmailAuthProvider, 
+  reauthenticateWithCredential 
+} from "firebase/auth";
+import { doc, updateDoc, collection, collectionGroup, query, where, getDocs } from "firebase/firestore"; 
 
 export default function Login() {
   const navigate = useNavigate();
+
+  // Dynamic Backend URL (Localhost + Production)
+  const BACKEND_URL =
+    window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
+      ? "http://127.0.0.1:8000"
+      : "https://documind-backend-84cf.onrender.com";
   
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
@@ -43,7 +56,7 @@ export default function Login() {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      // Temporarily disabled so it doesn't interrupt the manual login flow
+      // Manual login flow active
     });
     return () => unsubscribe();
   }, [navigate, showSetupModal, isGoogleLoading, isLoading]);
@@ -63,7 +76,7 @@ export default function Login() {
       let finalLoginId = formData.identifier.trim();
       
       // ==========================================
-      // 🎓 LEARNER LOGIN LOGIC
+      // LEARNER LOGIN LOGIC
       // ==========================================
       if (formData.role === "learner") {
         const q = query(collectionGroup(db, "enrolled_list"));
@@ -85,7 +98,6 @@ export default function Login() {
         if (studentData.isFirstLogin === true || studentData.isFirstLogin === undefined) {
           const tempLoginId = `${finalLoginId}@student.documind.com`;
           
-          // 🔥 UPDATE 2: Firebase login verify hone ke baad hi Modal khulega
           await signInWithEmailAndPassword(auth, tempLoginId, formData.password);
           
           setIsLoading(false);
@@ -98,7 +110,7 @@ export default function Login() {
       }
 
       // ==========================================
-      // 🚀 TRAINER & ADMIN LOGIN LOGIC
+      // TRAINER & ADMIN LOGIN LOGIC
       // ==========================================
       if (formData.role === "trainer") {
         if (!finalLoginId.includes("@")) {
@@ -109,7 +121,7 @@ export default function Login() {
       const userCredential = await signInWithEmailAndPassword(auth, finalLoginId, formData.password);
       const firebaseUser = userCredential.user;
 
-      const response = await fetch("http://127.0.0.1:8000/api/auth/sync", {
+      const response = await fetch(`${BACKEND_URL}/api/auth/sync`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -132,13 +144,13 @@ export default function Login() {
           navigate("/dashboard");
         }
       } else {
-        setError("Backend verification failed. Account inactive or not found.");
+        setError("Verification failed. Account inactive or not found.");
         await signOut(auth);
         setIsLoading(false);
       }
       
     } catch (err) {
-      console.error("Login Error:", err.code);
+      console.error("Login Error:", err);
       if (err.code === 'auth/invalid-credential' || err.code === 'auth/user-not-found' || err.code === 'auth/wrong-password') {
         setError("Invalid Credentials. Please try again.");
       } else {
@@ -194,8 +206,7 @@ export default function Login() {
     setSetupSuccess('');
     
     try {
-      // 🔥 UPDATE 3: Fixed URL to 'send-otp' and removed OTP from body
-      const response = await fetch("http://127.0.0.1:8000/api/auth/send-otp", {
+      const response = await fetch(`${BACKEND_URL}/api/auth/send-otp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: setupEmail })
@@ -224,7 +235,7 @@ export default function Login() {
     setSetupSuccess('');
     
     try {
-      const response = await fetch("http://127.0.0.1:8000/api/auth/verify-otp", {
+      const response = await fetch(`${BACKEND_URL}/api/auth/verify-otp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: setupEmail, otp: otp })
@@ -270,7 +281,6 @@ export default function Login() {
         throw new Error("User session lost. Please reload the page and try again.");
       }
 
-    
       const credential = EmailAuthProvider.credential(user.email, formData.password);
       await reauthenticateWithCredential(user, credential);
 
@@ -454,9 +464,7 @@ export default function Login() {
         </motion.form>
       </motion.div>
 
-      {/* ========================================================= */}
-      {/* 🚀 FIRST TIME SETUP MODAL 🚀 */}
-      {/* ========================================================= */}
+      {/* FIRST TIME SETUP MODAL */}
       {showSetupModal && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="bg-white w-full max-w-[400px] rounded-[24px] shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 border border-gray-100">

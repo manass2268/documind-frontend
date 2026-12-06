@@ -6,8 +6,13 @@ import { ShieldCheck, ArrowRight, ArrowLeft, Loader2, CheckCircle } from "lucide
 export default function OtpVerify() {
   const navigate = useNavigate();
   const location = useLocation();
+
+  // Dynamic Backend URL (Localhost + Production)
+  const BACKEND_URL =
+    window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
+      ? "http://127.0.0.1:8000"
+      : "https://documind-backend-84cf.onrender.com";
   
-  // Catch data passed from ForgotPassword screen
   const email = location.state?.email || "";
   const role = location.state?.role || "";
   const userId = location.state?.userId || "";
@@ -19,7 +24,6 @@ export default function OtpVerify() {
   
   const inputRefs = useRef([]);
 
-  // Security Check: If user came directly to this URL, kick them out
   useEffect(() => {
     if (!email) {
       navigate("/forgot-password");
@@ -33,7 +37,6 @@ export default function OtpVerify() {
     setOtp(newOtp);
     setError("");
 
-    // Auto-focus next input
     if (value !== "" && index < 5) {
       inputRefs.current[index + 1].focus();
     }
@@ -48,7 +51,7 @@ export default function OtpVerify() {
   const handleResendCode = async () => {
     setError("");
     try {
-      const response = await fetch("http://127.0.0.1:8000/api/auth/send-otp", {
+      const response = await fetch(`${BACKEND_URL}/api/auth/send-otp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: email })
@@ -67,15 +70,13 @@ export default function OtpVerify() {
     e.preventDefault();
     const otpValue = otp.join("");
     
-    // Only proceed if 6 digits are entered
     if (otpValue.length < 6) return;
     
     setError("");
     setIsLoading(true);
     
     try {
-      // 1. Send Verification Request to FastAPI
-      const response = await fetch("http://127.0.0.1:8000/api/auth/verify-otp", {
+      const response = await fetch(`${BACKEND_URL}/api/auth/verify-otp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: email, otp: otpValue })
@@ -84,7 +85,6 @@ export default function OtpVerify() {
       const data = await response.json();
 
       if (response.ok) {
-        // 2. Success! Show animation and redirect to New Password screen
         setIsSuccess(true);
         setTimeout(() => {
           navigate("/new-password", {
@@ -93,7 +93,6 @@ export default function OtpVerify() {
         }, 1500);
       } else {
         setError(data.detail || "Invalid Verification Code. Please try again.");
-        // Clear OTP inputs on failure
         setOtp(["", "", "", "", "", ""]);
         inputRefs.current[0].focus();
       }
@@ -143,8 +142,6 @@ export default function OtpVerify() {
             </AnimatePresence>
 
             <form onSubmit={handleSubmit} className="w-full text-left mb-4 mt-2">
-              
-              {/* OTP Input Boxes */}
               <div className="mb-8">
                 <label className="block text-[13px] font-bold text-[#1E293B] mb-3 text-center">
                   Enter Verification Code
@@ -170,7 +167,6 @@ export default function OtpVerify() {
                 </div>
               </div>
 
-              {/* Submit Button */}
               <motion.button 
                 whileTap={{ scale: 0.98 }} 
                 type="submit" 
@@ -182,7 +178,6 @@ export default function OtpVerify() {
             </form>
           </div>
         ) : (
-          /* Success State */
           <motion.div 
             initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} 
             className="flex flex-col items-center text-center py-6"
@@ -199,7 +194,6 @@ export default function OtpVerify() {
           </motion.div>
         )}
 
-        {/* Footer */}
         {!isSuccess && (
           <div className="mt-4 pt-6 border-t border-gray-100 w-full flex justify-start">
             <Link to="/forgot-password" className="flex items-center gap-2 text-[14px] font-bold text-gray-500 hover:text-[#0056D2] transition-colors group">

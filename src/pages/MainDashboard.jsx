@@ -10,7 +10,7 @@ import indiaLogo from "../assets/India Logo.png";
 
 // FIREBASE IMPORTS 
 import { auth, db } from "../firebase"; 
-import { doc, getDoc, collection, query, where, orderBy, limit, getDocs } from "firebase/firestore";
+import { doc, getDoc, collection, collectionGroup, query, where, orderBy, limit, getDocs } from "firebase/firestore";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { useNavigate } from "react-router-dom"; 
 
@@ -27,7 +27,9 @@ export default function Dashboard() {
   const [recentDocs, setRecentDocs] = useState([]);
   const [learningPaths, setLearningPaths] = useState([]);
   const [stats, setStats] = useState({ docs: 0, notes: 0, assessments: 0 });
-  const [isDataLoading, setIsDataLoading] = useState(true);useEffect(() => {
+  const [isDataLoading, setIsDataLoading] = useState(true);
+
+  useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (user) {
         setUserEmail(user.email);
@@ -35,16 +37,32 @@ export default function Dashboard() {
         setUserId(rollNo);
 
         try {
-          
-          const q = query(collectionGroup(db, "enrolled_list"));
-          const querySnapshot = await getDocs(q);
-          
-          const studentDoc = querySnapshot.docs.find(
-            docSnap => docSnap.id === rollNo || docSnap.data().rollNumber === rollNo
-          );
+          let fetchedData = null;
 
-          if (studentDoc) {
-            const fetchedData = studentDoc.data();
+          // 1. Fast Direct Lookup using saved studentPath from Login
+          const savedPath = sessionStorage.getItem("studentPath");
+          if (savedPath) {
+            const docSnap = await getDoc(doc(db, savedPath));
+            if (docSnap.exists() && (docSnap.id === rollNo || docSnap.data().rollNumber === rollNo)) {
+              fetchedData = docSnap.data();
+            }
+          }
+
+          // 2. Fallback: Search across all enrolled_list sub-collections
+          if (!fetchedData) {
+            const q = query(collectionGroup(db, "enrolled_list"));
+            const querySnapshot = await getDocs(q);
+            const studentDoc = querySnapshot.docs.find(
+              docSnap => docSnap.id === rollNo || docSnap.data().rollNumber === rollNo
+            );
+
+            if (studentDoc) {
+              fetchedData = studentDoc.data();
+              sessionStorage.setItem("studentPath", studentDoc.ref.path);
+            }
+          }
+
+          if (fetchedData) {
             const fetchedName = fetchedData.name || "Student";
             setUserName(fetchedName);
             setUserInitial(fetchedName.charAt(0).toUpperCase());
@@ -102,6 +120,7 @@ export default function Dashboard() {
 
   const handleLogout = async () => {
     try {
+      sessionStorage.removeItem("studentPath");
       await signOut(auth);
       navigate("/login");
     } catch (error) {
@@ -119,10 +138,8 @@ export default function Dashboard() {
   // 🚀 DYNAMIC PROGRESS CALCULATION 🚀
   // ==========================================
   const totalActivities = (stats.docs || 0) + (stats.notes || 0) + (stats.assessments || 0);
-  // Calculates real percentage based on user activity. Defaults to 0 if no activity.
   const progressPercentage = totalActivities === 0 ? 0 : Math.min(100, totalActivities * 15); 
   
-  // SVG Circle Math for smooth dynamic filling
   const radius = 32;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference - (progressPercentage / 100) * circumference;
@@ -314,9 +331,7 @@ export default function Dashboard() {
                   {/* Dynamic SVG Circle */}
                   <div className="relative w-16 h-16 sm:w-20 sm:h-20 flex items-center justify-center shrink-0">
                     <svg className="transform -rotate-90 w-full h-full" viewBox="0 0 80 80">
-                      {/* Gray Background Track */}
                       <circle cx="40" cy="40" r={radius} stroke="currentColor" strokeWidth="8" fill="transparent" className="text-slate-100" />
-                      {/* Blue Progress Bar */}
                       <circle cx="40" cy="40" r={radius} stroke="currentColor" strokeWidth="8" fill="transparent" 
                               strokeDasharray={circumference} strokeDashoffset={strokeDashoffset} 
                               className="text-blue-600 transition-all duration-1000 ease-out" strokeLinecap="round" />
