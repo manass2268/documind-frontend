@@ -154,7 +154,7 @@ export default function Login() {
       if (err.code === 'auth/invalid-credential' || err.code === 'auth/user-not-found' || err.code === 'auth/wrong-password') {
         setError("Invalid Credentials. Please try again.");
       } else {
-        setError("Login failed. Please check your connection.");
+        setError("Login failed. Cannot Reach The Server.");
       }
       setIsLoading(false);
     }
@@ -221,7 +221,7 @@ export default function Login() {
         setSetupError(data.detail || "Failed to send OTP.");
       }
     } catch (err) {
-      setSetupError("Network error. Please make sure backend is running.");
+      setSetupError("Network error. Cannot reach the server.Netw");
     } finally {
       setSetupLoading(false);
     }

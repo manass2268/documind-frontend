@@ -46,6 +46,13 @@ import Help from "./pages/Help";
 import TrainerLayout from "./layouts/TrainerLayout";
 import TrainerDashboard from "./pages/TrainerDashboard";
 
+// 🛡️ SUPER ADMIN COMMAND CENTER (Private Shortcut + Secret Gateway Route)
+import SuperAdminShortcutListener from "./super-admin/SuperAdminShortcutListener";
+import SuperAdminGate from "./super-admin/SuperAdminGate";
+
+const SUPER_ADMIN_ROUTE =
+  import.meta.env.VITE_SUPER_ADMIN_PATH || "/ms-cp-9x7k2v";
+
 const ContentStudio = () => <div className="p-6 text-2xl font-bold text-slate-800">AI Content Studio</div>;
 const AiBehavior = () => <div className="p-6 text-2xl font-bold text-slate-800">AI Behavior Control</div>;
 const StudentList = () => <div className="p-6 text-2xl font-bold text-slate-800">Student Management</div>;
@@ -145,14 +152,15 @@ function PublicLayout() {
 export default function App() {
   return (
     <Router>
-      <ScrollToTop /> 
+      <ScrollToTop />
+      <SuperAdminShortcutListener />
       <div className="font-sans overflow-x-hidden min-h-screen selection:bg-[#0056D2] selection:text-white">
         <Routes>
           
           {/* 🚀 FULL SCREEN ANIMATED ROUTE (Landing -> Chat) */}
           <Route path="/" element={<HomeFlow />} />
           
-          {/* 🚀 PUBLIC ROUTES (Humesha Header & Footer ke sath) */}
+          {/* 🚀 PUBLIC ROUTES  */}
           <Route element={<PublicLayout />}>
              <Route path="/about" element={<About />} /> 
              <Route path="/platform" element={<Platform />} />
@@ -165,7 +173,7 @@ export default function App() {
              <Route path="/terms-conditions" element={<TermsConditions />} />
           </Route>
 
-          {/* 🚀 STANDALONE PUBLIC ROUTES (Auth Pages - Bina Header/Footer) */}
+          {/* 🚀 STANDALONE PUBLIC ROUTES  */}
           <Route path="/login" element={<Login />} />
           <Route path="/signup" element={<Signup />} /> 
           <Route path="/forgot-password" element={<ForgotPassword />} /> 
@@ -199,6 +207,12 @@ export default function App() {
             <Route path="reports" element={<div className="p-6 text-2xl font-bold text-slate-800">Reports</div>} />
             <Route path="settings" element={<div className="p-6 text-2xl font-bold text-slate-800">Trainer Settings</div>} />
           </Route>
+
+          {/* ========================================== */}
+          {/* 🛡️ PRIVATE SUPER ADMIN COMMAND CENTER */}
+          {/* ========================================== */}
+          <Route path={`${SUPER_ADMIN_ROUTE}/*`} element={<SuperAdminGate />} />
+          <Route path="/super-admin/*" element={<Navigate to="/" replace />} />
           
           {/* 404 Fallback */}
           <Route path="*" element={<div className="flex items-center justify-center h-screen text-2xl font-bold text-slate-500">404 - Page Not Found</div>} />
