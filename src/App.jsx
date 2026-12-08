@@ -46,7 +46,7 @@ import Help from "./pages/Help";
 import TrainerLayout from "./layouts/TrainerLayout";
 import TrainerDashboard from "./pages/TrainerDashboard";
 
-//  Admin Page 
+// 🏛️ INSTITUTION / COLLEGE ADMIN PAGE
 import AdminDashboard from "./admin/AdminDashboard";
 
 // 🛡️ SUPER ADMIN COMMAND CENTER 
@@ -112,7 +112,7 @@ const AccountStatusGuard = () => {
           }
         }
       } catch {
-        
+        // Ignore transient network errors
       }
     };
 
@@ -302,8 +302,13 @@ export default function App() {
             <Route path="reports" element={<div className="p-6 text-2xl font-bold text-slate-800">Reports</div>} />
             <Route path="settings" element={<div className="p-6 text-2xl font-bold text-slate-800">Trainer Settings</div>} />
           </Route>
-          {/* Admin Page */}
-          <Route path="/admin" element={<AdminDashboard />} />
+
+          {/* ========================================== */}
+          {/* 🏛️ COLLEGE / INSTITUTION ADMIN ROUTES */}
+          {/* ========================================== */}
+          <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
+          <Route path="/admin/*" element={<AdminDashboard />} />
+
           {/* ========================================== */}
           {/* 🛡️ PRIVATE SUPER ADMIN COMMAND CENTER */}
           {/* ========================================== */}
