@@ -11,7 +11,7 @@ import {
   PanelLeftOpen,
 } from "lucide-react";
 import { SIDEBAR_SECTIONS } from "./navigation";
-import { saFetch } from "./saApi";
+import { clearSuperAdminSession, saFetch } from "./saApi";
 import SuperAdminLogin from "./SuperAdminLogin";
 import CommandCenterView from "./CommandCenterView";
 
@@ -36,10 +36,19 @@ export default function SuperAdminApp() {
       const res = await saFetch("/overview");
       setOverviewData(res);
     } catch (err) {
-      if (err.status === 401 || err.status === 403) {
+      const msg = err?.message || "";
+      if (
+        err?.status === 401 ||
+        err?.status === 403 ||
+        msg.includes("(401)") ||
+        msg.includes("(403)") ||
+        msg.toLowerCase().includes("authentication required")
+      ) {
+        clearSuperAdminSession();
+        setAdminUser(null);
         setAuthState("guest");
       } else {
-        setOverviewError(err.message);
+        setOverviewError(msg || "Failed to load Command Center overview.");
       }
     } finally {
       setOverviewLoading(false);
@@ -47,13 +56,38 @@ export default function SuperAdminApp() {
   }, []);
 
   useEffect(() => {
+    let isMounted = true;
+
+    const hasToken = Boolean(sessionStorage.getItem("dm_sa_token"));
+    if (!hasToken) {
+      setAdminUser(null);
+      setAuthState("guest");
+      return;
+    }
+
     saFetch("/auth/me")
       .then((res) => {
-        setAdminUser(res.user);
-        setAuthState("authenticated");
-        loadOverview();
+        if (!isMounted) return;
+        if (res?.user?.role === "super_admin") {
+          setAdminUser(res.user);
+          setAuthState("authenticated");
+          loadOverview();
+        } else {
+          clearSuperAdminSession();
+          setAdminUser(null);
+          setAuthState("guest");
+        }
       })
-      .catch(() => setAuthState("guest"));
+      .catch(() => {
+        if (!isMounted) return;
+        clearSuperAdminSession();
+        setAdminUser(null);
+        setAuthState("guest");
+      });
+
+    return () => {
+      isMounted = false;
+    };
   }, [loadOverview]);
 
   // Global Ctrl+K / Cmd+K Command Palette
@@ -90,8 +124,12 @@ export default function SuperAdminApp() {
   const handleLogout = async () => {
     try {
       await saFetch("/auth/logout", { method: "POST" });
+    } catch {
+      // Ignore network errors on logout
     } finally {
+      clearSuperAdminSession();
       setAdminUser(null);
+      setOverviewData(null);
       setAuthState("guest");
     }
   };
@@ -104,13 +142,15 @@ export default function SuperAdminApp() {
     );
   }
 
-  if (authState === "guest") {
+  if (authState !== "authenticated" || !adminUser || adminUser.role !== "super_admin") {
     return (
       <SuperAdminLogin
         onAuthenticated={(user) => {
-          setAdminUser(user);
-          setAuthState("authenticated");
-          loadOverview();
+          if (user?.role === "super_admin") {
+            setAdminUser(user);
+            setAuthState("authenticated");
+            loadOverview();
+          }
         }}
       />
     );
