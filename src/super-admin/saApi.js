@@ -1,4 +1,4 @@
-const PROD_BACKEND_URL = "https://documind-backend-q91d.onrender.com";
+const PROD_BACKEND_URL = "https://documind-backend-84cf.onrender.com";
 
 const RAW_BASE =
   import.meta.env.VITE_API_URL ||
@@ -42,7 +42,9 @@ export async function saFetch(endpoint, options = {}) {
     if (response.status === 401 || response.status === 403) {
       clearSuperAdminSession();
     }
-    throw new Error(data.detail || `Request failed (${response.status})`);
+    const err = new Error(data.detail || `Request failed (${response.status})`);
+    err.status = response.status;
+    throw err;
   }
 
   if (data.session_token) {
