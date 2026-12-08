@@ -14,6 +14,8 @@ import { SIDEBAR_SECTIONS } from "./navigation";
 import { clearSuperAdminSession, saFetch } from "./saApi";
 import SuperAdminLogin from "./SuperAdminLogin";
 import CommandCenterView from "./CommandCenterView";
+import { UsersDirectoryView, AuditLogsView } from "./UsersAndLogsView";
+import Logo from "../assets/logo.png";
 
 export default function SuperAdminApp() {
   const [authState, setAuthState] = useState("checking"); // "checking" | "guest" | "authenticated"
@@ -90,7 +92,6 @@ export default function SuperAdminApp() {
     };
   }, [loadOverview]);
 
-  // Global Ctrl+K / Cmd+K Command Palette
   useEffect(() => {
     const onKeyDown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -158,17 +159,27 @@ export default function SuperAdminApp() {
 
   const currentMeta = allModules.find((m) => m.id === activeModule);
 
+  const isUsersModule =
+    activeModule === "users" ||
+    activeModule === "all-users" ||
+    activeModule === "user-management";
+
+  const isAuditLogsModule =
+    activeModule === "audit-logs" ||
+    activeModule === "security-logs" ||
+    activeModule === "activity-logs";
+
   const renderSidebarContent = () => (
     <div className="flex flex-col h-full">
       <div className="h-14 px-4 flex items-center justify-between border-b border-slate-800/80">
         <div className="flex items-center gap-2.5 overflow-hidden">
-          <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-indigo-600 to-blue-600 flex items-center justify-center text-white shrink-0">
-            <Shield className="h-4 w-4" />
-          </div>
+          
+            <img src={Logo} alt="DocuMind" className="h-11 w-13" />
+          
           {!sidebarCollapsed && (
             <div className="truncate">
               <p className="text-sm font-semibold text-white leading-none">DocuMind</p>
-              <p className="text-[10px] text-indigo-400 font-medium mt-1">SUPER ADMIN</p>
+              <p className="text-[10px] text-indigo-400 font-medium mt-1">SUPER ADMIN PANEL</p>
             </div>
           )}
         </div>
@@ -310,6 +321,10 @@ export default function SuperAdminApp() {
               onNavigateModule={setActiveModule}
               dark={dark}
             />
+          ) : isUsersModule ? (
+            <UsersDirectoryView dark={dark} />
+          ) : isAuditLogsModule ? (
+            <AuditLogsView dark={dark} />
           ) : (
             <div
               className={`rounded-xl border p-6 ${
