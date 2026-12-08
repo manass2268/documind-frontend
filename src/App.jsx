@@ -46,6 +46,9 @@ import Help from "./pages/Help";
 import TrainerLayout from "./layouts/TrainerLayout";
 import TrainerDashboard from "./pages/TrainerDashboard";
 
+//  Admin Page 
+import AdminDashboard from "./admin/AdminDashboard";
+
 // 🛡️ SUPER ADMIN COMMAND CENTER 
 import SuperAdminShortcutListener from "./super-admin/SuperAdminShortcutListener";
 import SuperAdminGate from "./super-admin/SuperAdminGate";
@@ -299,7 +302,8 @@ export default function App() {
             <Route path="reports" element={<div className="p-6 text-2xl font-bold text-slate-800">Reports</div>} />
             <Route path="settings" element={<div className="p-6 text-2xl font-bold text-slate-800">Trainer Settings</div>} />
           </Route>
-
+          {/* Admin Page */}
+          <Route path="/admin" element={<AdminDashboard />} />
           {/* ========================================== */}
           {/* 🛡️ PRIVATE SUPER ADMIN COMMAND CENTER */}
           {/* ========================================== */}
