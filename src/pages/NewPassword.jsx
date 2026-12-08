@@ -1,19 +1,31 @@
 import React, { useState, useEffect } from "react";
-import { Link, useNavigate, useLocation } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { Lock, ArrowRight, Loader2, EyeOff, Eye, CheckCircle, ShieldAlert } from "lucide-react";
 
-import { db } from "../firebase";
-import { doc, updateDoc } from "firebase/firestore";
+import { auth, db } from "../firebase";
+import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  updatePassword,
+  signOut,
+} from "firebase/auth";
+import { doc, setDoc } from "firebase/firestore";
+
+const API_BASE_URL = (
+  import.meta.env.VITE_API_URL ||
+  (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
+    ? "http://127.0.0.1:8000"
+    : "https://documind-backend-84cf.onrender.com")
+).replace(/\/$/, "");
 
 export default function NewPassword() {
   const navigate = useNavigate();
   const location = useLocation();
   
-  // Catch data passed from OtpVerify screen
-  const email = location.state?.email || "";
-  const role = location.state?.role || "";
-  const userId = location.state?.userId || "";
+  const email = (location.state?.email || "").trim().toLowerCase();
+  const role = location.state?.role || "learner";
+  const userId = location.state?.userId || email;
   
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -23,17 +35,15 @@ export default function NewPassword() {
   const [isSuccess, setIsSuccess] = useState(false);
   const [error, setError] = useState("");
 
-  // Security Check: If user came directly to this URL, kick them out to forgot-password
   useEffect(() => {
-    if (!email || !userId) {
+    if (!email) {
       navigate("/forgot-password");
     }
-  }, [email, userId, navigate]);
+  }, [email, navigate]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     
-    // Validations
     if (!newPassword || newPassword !== confirmPassword) return;
     if (newPassword.length < 6) {
       setError("Password must be at least 6 characters long.");
@@ -44,32 +54,68 @@ export default function NewPassword() {
     setIsLoading(true);
     
     try {
-      // Determine the correct collection based on role
+      let firebaseUser = null;
+
+      // 1. Provision or update actual Firebase Auth credentials
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, email, newPassword);
+        firebaseUser = cred.user;
+      } catch (authErr) {
+        if (authErr?.code === "auth/email-already-in-use") {
+          // If Firebase user already exists and user entered current/new password
+          try {
+            const signInCred = await signInWithEmailAndPassword(auth, email, newPassword);
+            firebaseUser = signInCred.user;
+            await updatePassword(firebaseUser, newPassword);
+          } catch {
+            throw new Error(
+              "An account with this email already exists in Firebase with a different password. Please sign in with Google or use your existing password."
+            );
+          }
+        } else {
+          throw authErr;
+        }
+      }
+
+      // 2. Sync Firebase UID with PostgreSQL (links to Super-Admin created Admin/Trainer record)
+      if (firebaseUser) {
+        await fetch(`${API_BASE_URL}/api/auth/sync`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            firebase_uid: firebaseUser.uid,
+            email: email,
+            name: firebaseUser.displayName || email.split("@")[0],
+            role: role,
+          }),
+        }).catch(() => {});
+      }
+
+      // 3. Upsert Firestore audit metadata safely (never fails on missing doc)
       let targetCollection = "students";
       if (role === "trainer") targetCollection = "teachers";
       if (role === "admin") targetCollection = "admins";
 
-      // Update Firestore to record the password change event
-      const userRef = doc(db, targetCollection, userId);
-      await updateDoc(userRef, {
-        lastPasswordReset: new Date().toISOString()
-      });
+      const safeDocId = (firebaseUser?.uid || userId || email).replace(/[^a-zA-Z0-9_-]/g, "_");
+      await setDoc(
+        doc(db, targetCollection, safeDocId),
+        {
+          email,
+          role,
+          lastPasswordReset: new Date().toISOString(),
+        },
+        { merge: true }
+      ).catch(() => {});
 
-      /* 
-       * Note: Since backend is untouched right now, we are recording the reset 
-       * in Firestore. Actual Firebase Auth password sync from outside requires 
-       * the Admin SDK, but the UI flow is perfectly completed here!
-       */
+      // Sign out temporary auth session so user logs in cleanly with their new password
+      await signOut(auth).catch(() => {});
 
-      // Show Success Screen
       setIsSuccess(true);
-      
-      // Success ke 3 second baad login page par redirect
-      setTimeout(() => navigate("/login"), 3000); 
+      setTimeout(() => navigate("/login"), 2500);
       
     } catch (err) {
       console.error("Password Update Error:", err);
-      setError("Failed to update password. Please check your connection.");
+      setError(err?.message || "Failed to update password. Please check your connection.");
     } finally {
       setIsLoading(false);
     }

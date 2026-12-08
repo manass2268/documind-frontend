@@ -1,14 +1,36 @@
 import { useCallback, useEffect, useState } from "react";
-import { Search, RefreshCw, ShieldCheck, UserX, UserCheck } from "lucide-react";
+import {
+  Search,
+  RefreshCw,
+  ShieldCheck,
+  UserX,
+  UserCheck,
+  UserPlus,
+  X,
+} from "lucide-react";
 import { saFetch } from "./saApi";
 
 export function UsersDirectoryView({ dark }) {
   const [users, setUsers] = useState([]);
+  const [colleges, setColleges] = useState([]);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("ALL");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [togglingId, setTogglingId] = useState(null);
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState("");
+  const [collegeMode, setCollegeMode] = useState("existing");
+  const [form, setForm] = useState({
+    name: "",
+    email: "",
+    role: "admin",
+    college_id: "",
+    college_name: "",
+    college_code: "",
+  });
 
   const fetchUsers = useCallback(async () => {
     setLoading(true);
@@ -26,9 +48,22 @@ export function UsersDirectoryView({ dark }) {
     }
   }, [search, roleFilter]);
 
+  const fetchColleges = useCallback(async () => {
+    try {
+      const res = await saFetch("/colleges");
+      setColleges(res.colleges || []);
+    } catch {
+      // Ignore if empty
+    }
+  }, []);
+
   useEffect(() => {
     fetchUsers();
   }, [fetchUsers]);
+
+  useEffect(() => {
+    fetchColleges();
+  }, [fetchColleges]);
 
   const handleToggleActive = async (user) => {
     setTogglingId(user.id);
@@ -46,6 +81,48 @@ export function UsersDirectoryView({ dark }) {
     }
   };
 
+  const handleCreateSubmit = async (e) => {
+    e.preventDefault();
+    setCreateError("");
+    setCreating(true);
+    try {
+      const payload = {
+        name: form.name.trim(),
+        email: form.email.trim().toLowerCase(),
+        role: form.role,
+        college_id:
+          collegeMode === "existing" && form.college_id
+            ? Number(form.college_id)
+            : null,
+        college_name:
+          collegeMode === "new" ? form.college_name.trim() : null,
+        college_code:
+          collegeMode === "new" ? form.college_code.trim().toUpperCase() : null,
+      };
+
+      await saFetch("/users/create", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+
+      setCreateOpen(false);
+      setForm({
+        name: "",
+        email: "",
+        role: "admin",
+        college_id: "",
+        college_name: "",
+        college_code: "",
+      });
+      fetchUsers();
+      fetchColleges();
+    } catch (err) {
+      setCreateError(err.message || "Failed to create admin.");
+    } finally {
+      setCreating(false);
+    }
+  };
+
   const cardClass = dark
     ? "bg-[#0E1426] border-slate-800 text-slate-100"
     : "bg-white border-slate-200 text-slate-900";
@@ -56,16 +133,30 @@ export function UsersDirectoryView({ dark }) {
         <div>
           <h2 className="text-lg font-semibold">Platform Users Directory</h2>
           <p className="text-xs text-slate-400">
-            Search, filter, and manage active status across all DocuMind roles
+            Create College Admins, search users, and manage active status across all DocuMind roles
           </p>
         </div>
-        <button
-          onClick={fetchUsers}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          Refresh
-        </button>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => {
+              setCreateError("");
+              setCreateOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium cursor-pointer"
+          >
+            <UserPlus className="h-3.5 w-3.5" />
+            Create Admin / User
+          </button>
+
+          <button
+            onClick={fetchUsers}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </button>
+        </div>
       </div>
 
       <div className={`rounded-xl border p-4 ${cardClass}`}>
@@ -96,7 +187,7 @@ export function UsersDirectoryView({ dark }) {
           >
             <option value="ALL">All Roles</option>
             <option value="super_admin">SUPER_ADMIN</option>
-            <option value="college_admin">COLLEGE_ADMIN</option>
+            <option value="admin">COLLEGE_ADMIN</option>
             <option value="trainer">TRAINER</option>
             <option value="learner">LEARNER</option>
           </select>
@@ -140,7 +231,7 @@ export function UsersDirectoryView({ dark }) {
                   </td>
                   <td className="py-2.5 px-3">
                     <span className="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 font-semibold uppercase text-[10px]">
-                      {u.role}
+                      {u.role === "admin" ? "COLLEGE_ADMIN" : u.role}
                     </span>
                   </td>
                   <td className="py-2.5 px-3">
@@ -195,6 +286,158 @@ export function UsersDirectoryView({ dark }) {
           </table>
         </div>
       </div>
+
+      {createOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+          onClick={() => setCreateOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#0E1426] text-slate-100 p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-sm font-semibold">Create College Admin / User</h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Provision a new College Admin or Trainer linked to an institution
+                </p>
+              </div>
+              <button
+                onClick={() => setCreateOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {createError && (
+              <div className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                {createError}
+              </div>
+            )}
+
+            <form onSubmit={handleCreateSubmit} className="mt-4 space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-300 font-medium mb-1">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="e.g. Dr. R.K. Sharma"
+                  className="w-full rounded-lg border border-slate-800 bg-[#080C18] px-3 py-2 text-white focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-medium mb-1">Email Address</label>
+                <input
+                  type="email"
+                  required
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  placeholder="admin@college.edu.in"
+                  className="w-full rounded-lg border border-slate-800 bg-[#080C18] px-3 py-2 text-white focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-medium mb-1">Role</label>
+                <select
+                  value={form.role}
+                  onChange={(e) => setForm({ ...form, role: e.target.value })}
+                  className="w-full rounded-lg border border-slate-800 bg-[#080C18] px-3 py-2 text-white focus:border-indigo-500 focus:outline-none"
+                >
+                  <option value="admin">COLLEGE_ADMIN (Institution Admin)</option>
+                  <option value="trainer">TRAINER (Faculty)</option>
+                  <option value="learner">LEARNER (Student)</option>
+                </select>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-slate-300 font-medium">College Assignment</label>
+                  <div className="flex gap-2 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setCollegeMode("existing")}
+                      className={
+                        collegeMode === "existing"
+                          ? "text-indigo-400 font-semibold"
+                          : "text-slate-400"
+                      }
+                    >
+                      Existing College
+                    </button>
+                    <span className="text-slate-600">|</span>
+                    <button
+                      type="button"
+                      onClick={() => setCollegeMode("new")}
+                      className={
+                        collegeMode === "new"
+                          ? "text-indigo-400 font-semibold"
+                          : "text-slate-400"
+                      }
+                    >
+                      + New College
+                    </button>
+                  </div>
+                </div>
+
+                {collegeMode === "existing" ? (
+                  <select
+                    value={form.college_id}
+                    onChange={(e) => setForm({ ...form, college_id: e.target.value })}
+                    className="w-full rounded-lg border border-slate-800 bg-[#080C18] px-3 py-2 text-white focus:border-indigo-500 focus:outline-none"
+                  >
+                    <option value="">-- Select College --</option>
+                    {colleges.map((c) => (
+                      <option key={c.college_id} value={c.college_id}>
+                        {c.college_name} ({c.college_code})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="grid grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      value={form.college_name}
+                      onChange={(e) => setForm({ ...form, college_name: e.target.value })}
+                      placeholder="College Name (e.g. KIOT Kanpur)"
+                      className="col-span-2 rounded-lg border border-slate-800 bg-[#080C18] px-3 py-2 text-white focus:border-indigo-500 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={form.college_code}
+                      onChange={(e) => setForm({ ...form, college_code: e.target.value })}
+                      placeholder="Code (KIOT)"
+                      className="col-span-1 rounded-lg border border-slate-800 bg-[#080C18] px-3 py-2 text-white uppercase focus:border-indigo-500 focus:outline-none"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCreateOpen(false)}
+                  className="px-3 py-2 rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={creating}
+                  className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-semibold"
+                >
+                  {creating ? "Creating..." : "Create Account"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

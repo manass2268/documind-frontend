@@ -16,7 +16,6 @@ import SuperAdminLogin from "./SuperAdminLogin";
 import CommandCenterView from "./CommandCenterView";
 import { UsersDirectoryView, AuditLogsView } from "./UsersAndLogsView";
 import Logo from "../assets/logo.png";
-
 export default function SuperAdminApp() {
   const [authState, setAuthState] = useState("checking"); // "checking" | "guest" | "authenticated"
   const [adminUser, setAdminUser] = useState(null);
@@ -159,10 +158,14 @@ export default function SuperAdminApp() {
 
   const currentMeta = allModules.find((m) => m.id === activeModule);
 
-  const isUsersModule =
+  const isUsersOrAdminsModule =
     activeModule === "users" ||
     activeModule === "all-users" ||
-    activeModule === "user-management";
+    activeModule === "user-management" ||
+    activeModule === "admins-roles" ||
+    activeModule === "admins" ||
+    activeModule === "roles" ||
+    currentMeta?.section === "USER & ACCESS";
 
   const isAuditLogsModule =
     activeModule === "audit-logs" ||
@@ -173,13 +176,13 @@ export default function SuperAdminApp() {
     <div className="flex flex-col h-full">
       <div className="h-14 px-4 flex items-center justify-between border-b border-slate-800/80">
         <div className="flex items-center gap-2.5 overflow-hidden">
-          
-            <img src={Logo} alt="DocuMind" className="h-11 w-13" />
+        
+            <img src={Logo} alt="DocuMind Logo" className="h-12 w-10" />
           
           {!sidebarCollapsed && (
             <div className="truncate">
               <p className="text-sm font-semibold text-white leading-none">DocuMind</p>
-              <p className="text-[10px] text-indigo-400 font-medium mt-1">SUPER ADMIN PANEL</p>
+              <p className="text-[10px] text-indigo-400 font-medium mt-1">SUPER ADMIN PANNEL</p>
             </div>
           )}
         </div>
@@ -321,7 +324,7 @@ export default function SuperAdminApp() {
               onNavigateModule={setActiveModule}
               dark={dark}
             />
-          ) : isUsersModule ? (
+          ) : isUsersOrAdminsModule ? (
             <UsersDirectoryView dark={dark} />
           ) : isAuditLogsModule ? (
             <AuditLogsView dark={dark} />

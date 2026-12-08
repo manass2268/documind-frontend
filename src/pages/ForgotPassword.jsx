@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { Mail, ShieldCheck, ArrowRight, ArrowLeft, Loader2, KeyRound, User, BookOpen, Shield, ChevronDown } from "lucide-react";
-import { doc, getDoc, collection, query, where, getDocs, collectionGroup } from "firebase/firestore";
+import { collection, query, where, getDocs, collectionGroup } from "firebase/firestore";
 import { db } from "../firebase";
 
 export default function ForgotPassword() {
@@ -13,9 +13,12 @@ export default function ForgotPassword() {
   const [error, setError] = useState("");
   const navigate = useNavigate();
 
-  const BACKEND_URL = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
-    ? "http://127.0.0.1:8000"
-    : "https://documind-backend-84cf.onrender.com";
+  const BACKEND_URL = (
+    import.meta.env.VITE_API_URL ||
+    (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
+      ? "http://127.0.0.1:8000"
+      : "https://documind-backend-84cf.onrender.com")
+  ).replace(/\/$/, "");
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -29,54 +32,61 @@ export default function ForgotPassword() {
       let targetUserId = "";
 
       if (role === "learner") {
+        const cleanId = identifier.trim();
+        if (cleanId.includes("@")) {
+          targetEmail = cleanId.toLowerCase();
+          targetUserId = cleanId.toLowerCase();
+        } else {
+          const q = query(
+            collectionGroup(db, "enrolled_list"),
+            where("role", "==", "learner"),
+            where("rollNumber", "==", cleanId)
+          );
+          
+          const querySnapshot = await getDocs(q);
 
-        const q = query(
-          collectionGroup(db, "enrolled_list"),
-          where("role", "==", "learner"),
-          where("rollNumber", "==", identifier.trim())
-        );
-        
-        const querySnapshot = await getDocs(q);
+          if (querySnapshot.empty) {
+            setError("User ID not found. Please check your User ID and try again.");
+            setIsLoading(false);
+            return;
+          }
 
-        if (querySnapshot.empty) {
-          setError("User ID not found. Please check your User ID and try again.");
-          setIsLoading(false);
-          return;
+          const studentData = querySnapshot.docs[0].data();
+          
+          if (studentData.isFirstLogin === true || !studentData.email) {
+            setError("Account Setup Incomplete. You haven't linked a primary email yet. Please Login with your User ID and default password first.");
+            setIsLoading(false);
+            return;
+          }
+
+          targetEmail = studentData.email;
+          targetUserId = querySnapshot.docs[0].id;
         }
-
-        const studentData = querySnapshot.docs[0].data();
-        
-        if (studentData.isFirstLogin === true || !studentData.email) {
-          setError("Account Setup Incomplete. You haven't linked a primary email yet. Please Login with your User ID and default password first.");
-          setIsLoading(false);
-          return;
-        }
-
-        targetEmail = studentData.email;
-        targetUserId = querySnapshot.docs[0].id;
       } 
       else {
+        targetEmail = identifier.trim().toLowerCase();
         const targetCollection = role === "admin" ? "admins" : "teachers";
-        const q = query(collection(db, targetCollection), where("email", "==", identifier.trim()));
-        const querySnapshot = await getDocs(q);
-
-        if (querySnapshot.empty) {
-          setError(`No ${role} account found with this email address.`);
-          setIsLoading(false);
-          return;
+        try {
+          const q = query(collection(db, targetCollection), where("email", "==", targetEmail));
+          const querySnapshot = await getDocs(q);
+          if (!querySnapshot.empty) {
+            targetUserId = querySnapshot.docs[0].id;
+          } else {
+            // Fallback for Super-Admin provisioned PostgreSQL Admin/Trainer accounts
+            targetUserId = targetEmail;
+          }
+        } catch {
+          targetUserId = targetEmail;
         }
-
-        targetEmail = identifier.trim();
-        targetUserId = querySnapshot.docs[0].id;
       }
 
-      const response = await fetch(`${BACKEND_URL}/api/send-otp`, {
+      const response = await fetch(`${BACKEND_URL}/api/auth/send-otp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: targetEmail })
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
 
       if (response.ok) {
         navigate("/otp-verify", { 
