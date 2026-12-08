@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from "react";
-import { BrowserRouter as Router, Routes, Route, Outlet, useLocation, Navigate } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route, Outlet, useLocation, useNavigate, Navigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { Analytics } from "@vercel/analytics/react";
 import { SpeedInsights } from "@vercel/speed-insights/react";
 
 // --- Firebase Imports ---
 import { auth } from "./firebase"; 
-import { onAuthStateChanged } from "firebase/auth";
+import { onAuthStateChanged, signOut } from "firebase/auth";
 
 // Components
 import LandingPage from "./components/LandingPage";
@@ -46,17 +46,108 @@ import Help from "./pages/Help";
 import TrainerLayout from "./layouts/TrainerLayout";
 import TrainerDashboard from "./pages/TrainerDashboard";
 
-// 🛡️ SUPER ADMIN COMMAND CENTER (Private Shortcut + Secret Gateway Route)
+// 🛡️ SUPER ADMIN COMMAND CENTER 
 import SuperAdminShortcutListener from "./super-admin/SuperAdminShortcutListener";
 import SuperAdminGate from "./super-admin/SuperAdminGate";
 
 const SUPER_ADMIN_ROUTE =
   import.meta.env.VITE_SUPER_ADMIN_PATH || "/ms-cp-9x7k2v";
 
+const API_BASE_URL = (
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.DEV
+    ? "http://127.0.0.1:8000"
+    : "https://documind-backend-84cf.onrender.com")
+).replace(/\/$/, "");
+
 const ContentStudio = () => <div className="p-6 text-2xl font-bold text-slate-800">AI Content Studio</div>;
 const AiBehavior = () => <div className="p-6 text-2xl font-bold text-slate-800">AI Behavior Control</div>;
 const StudentList = () => <div className="p-6 text-2xl font-bold text-slate-800">Student Management</div>;
 const AnalyticsPage = () => <div className="p-6 text-2xl font-bold text-slate-800">Performance Analytics</div>;
+
+// 🛡️ GLOBAL ACCOUNT SUSPENSION GUARD
+const AccountStatusGuard = () => {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const [suspendedNotice, setSuspendedNotice] = useState(false);
+
+  useEffect(() => {
+    if (pathname.startsWith(SUPER_ADMIN_ROUTE)) return;
+
+    let cancelled = false;
+
+    const verifyActiveStatus = async (firebaseUser) => {
+      if (!firebaseUser?.email || cancelled) return;
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/auth/sync`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            firebase_uid: firebaseUser.uid,
+            email: firebaseUser.email,
+            name: firebaseUser.displayName || "DocuMind User",
+          }),
+        });
+
+        if (res.status === 403) {
+          const data = await res.json().catch(() => ({}));
+          const detail = String(data?.detail || "");
+          if (
+            detail.includes("ACCOUNT_SUSPENDED") ||
+            detail.toLowerCase().includes("deactivated") ||
+            detail.toLowerCase().includes("suspended")
+          ) {
+            await signOut(auth).catch(() => {});
+            localStorage.removeItem("token");
+            localStorage.removeItem("user");
+            if (!cancelled) {
+              setSuspendedNotice(true);
+              if (pathname !== "/login") {
+                navigate("/login?suspended=1", { replace: true });
+              }
+            }
+          }
+        }
+      } catch {
+        
+      }
+    };
+
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (user) {
+        verifyActiveStatus(user);
+      }
+    });
+
+    const intervalId = setInterval(() => {
+      if (auth.currentUser) {
+        verifyActiveStatus(auth.currentUser);
+      }
+    }, 20000);
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+      clearInterval(intervalId);
+    };
+  }, [pathname, navigate]);
+
+  if (!suspendedNotice) return null;
+
+  return (
+    <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[9999] max-w-md w-[92%] rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs text-rose-800 shadow-lg flex items-center justify-between gap-3">
+      <span>
+        <strong>Account Suspended:</strong> Your account has been suspended by Super Admin. Please contact support.
+      </span>
+      <button
+        onClick={() => setSuspendedNotice(false)}
+        className="px-2 py-0.5 rounded bg-rose-600 text-white font-semibold shrink-0"
+      >
+        OK
+      </button>
+    </div>
+  );
+};
 
 // 🚀 SMART SCROLL TO TOP (Hash Support Ke Saath)
 const ScrollToTop = () => {
@@ -153,6 +244,7 @@ export default function App() {
   return (
     <Router>
       <ScrollToTop />
+      <AccountStatusGuard />
       <SuperAdminShortcutListener />
       <div className="font-sans overflow-x-hidden min-h-screen selection:bg-[#0056D2] selection:text-white">
         <Routes>

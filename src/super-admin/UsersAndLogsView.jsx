@@ -76,7 +76,7 @@ export function UsersDirectoryView({ dark }) {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by name or email..."
+              placeholder="Search by student name, email, college, or course..."
               className={`w-full pl-9 pr-3 py-2 rounded-lg border text-xs focus:outline-none ${
                 dark
                   ? "bg-[#080C18] border-slate-800 text-white"
@@ -108,7 +108,8 @@ export function UsersDirectoryView({ dark }) {
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-slate-800 text-slate-400">
-                <th className="py-2.5 px-3">User</th>
+                <th className="py-2.5 px-3">User / Student</th>
+                <th className="py-2.5 px-3">College &amp; Course / Batch</th>
                 <th className="py-2.5 px-3">Role</th>
                 <th className="py-2.5 px-3">Status</th>
                 <th className="py-2.5 px-3 text-right">Action</th>
@@ -120,6 +121,22 @@ export function UsersDirectoryView({ dark }) {
                   <td className="py-2.5 px-3">
                     <p className="font-medium">{u.name}</p>
                     <p className="text-[11px] text-slate-400">{u.email}</p>
+                  </td>
+                  <td className="py-2.5 px-3">
+                    {u.college_name || u.course_name || u.batch ? (
+                      <div>
+                        <p className="font-medium text-slate-200">
+                          {u.college_name || "—"}
+                        </p>
+                        <p className="text-[11px] text-slate-400">
+                          {[u.course_name, u.batch ? `Batch ${u.batch}` : null]
+                            .filter(Boolean)
+                            .join(" · ") || "—"}
+                        </p>
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-slate-500">Platform Level</span>
+                    )}
                   </td>
                   <td className="py-2.5 px-3">
                     <span className="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 font-semibold uppercase text-[10px]">
@@ -169,7 +186,7 @@ export function UsersDirectoryView({ dark }) {
               ))}
               {!loading && users.length === 0 && (
                 <tr>
-                  <td colSpan={4} className="py-6 text-center text-slate-400">
+                  <td colSpan={5} className="py-6 text-center text-slate-400">
                     No matching users found.
                   </td>
                 </tr>
