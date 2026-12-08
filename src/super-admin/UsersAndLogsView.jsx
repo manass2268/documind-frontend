@@ -6,9 +6,11 @@ import {
   UserX,
   UserCheck,
   UserPlus,
+  UploadCloud,
   X,
 } from "lucide-react";
 import { saFetch } from "./saApi";
+import UploadStudents from "../components/UploadStudents";
 
 export function UsersDirectoryView({ dark }) {
   const [users, setUsers] = useState([]);
@@ -19,6 +21,7 @@ export function UsersDirectoryView({ dark }) {
   const [error, setError] = useState("");
   const [togglingId, setTogglingId] = useState(null);
 
+  // Create Admin / User Modal State
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
@@ -31,6 +34,9 @@ export function UsersDirectoryView({ dark }) {
     college_name: "",
     college_code: "",
   });
+
+  // Upload Students (Excel + Manual) Modal State
+  const [studentUploadOpen, setStudentUploadOpen] = useState(false);
 
   const fetchUsers = useCallback(async () => {
     setLoading(true);
@@ -131,13 +137,21 @@ export function UsersDirectoryView({ dark }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold">Platform Users Directory</h2>
+          <h2 className="text-lg font-semibold">Platform Users &amp; Student Onboarding</h2>
           <p className="text-xs text-slate-400">
-            Create College Admins, search users, and manage active status across all DocuMind roles
+            Create College Admins, bulk-upload student batches (Excel / Manual), and manage access across all DocuMind roles
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setStudentUploadOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium cursor-pointer"
+          >
+            <UploadCloud className="h-3.5 w-3.5" />
+            Upload Students (Excel / Manual)
+          </button>
+
           <button
             onClick={() => {
               setCreateError("");
@@ -287,6 +301,7 @@ export function UsersDirectoryView({ dark }) {
         </div>
       </div>
 
+      {/* Create Admin / User Modal */}
       {createOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
@@ -437,6 +452,23 @@ export function UsersDirectoryView({ dark }) {
             </form>
           </div>
         </div>
+      )}
+
+      {/* Upload Students Modal (Excel + Live Editable Preview + Manual Entry) */}
+      {studentUploadOpen && (
+        <UploadStudents
+          isModal={true}
+          onClose={() => setStudentUploadOpen(false)}
+          onSuccess={() => fetchUsers()}
+          dark={dark}
+          colleges={colleges}
+          customBackendUploadFn={(payload) =>
+            saFetch("/students/bulk-upload", {
+              method: "POST",
+              body: JSON.stringify(payload),
+            })
+          }
+        />
       )}
     </div>
   );
