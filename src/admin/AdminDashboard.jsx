@@ -1,40 +1,26 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { auth, db } from "../firebase";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
 import {
   LayoutDashboard,
   Users,
-  GraduationCap,
   BookOpen,
   UploadCloud,
   Search,
-  RefreshCw,
   LogOut,
-  Building2,
-  Download,
-  Copy,
-  Check,
   UserCheck,
   UserX,
-  Mail,
-  Hash,
-  Calendar,
-  ChevronLeft,
-  ChevronRight,
   Bell,
   Settings,
-  Sparkles,
-  FileSpreadsheet,
-  CheckCircle2,
   ChevronDown,
-  ShieldCheck,
-  ArrowUpRight,
-  Clock,
-  Layers,
 } from "lucide-react";
 import UploadStudents from "../components/UploadStudents";
+import AdminOverviewView from "./AdminOverviewView";
+import AdminStudentsView from "./AdminStudentsView";
+import AdminBatchesView from "./AdminBatchesView";
+import AdminSettingsView from "./AdminSettingsView";
 import ashokaLogo from "../assets/ashoka.png";
 import documindLogo from "../assets/logo.png";
 import IndiaLogo from "../assets/India Logo.png";
@@ -60,36 +46,48 @@ function resolveHumanAdminName(firebaseUser, apiAdminName, firestoreName) {
       return cand.trim();
     }
   }
-  const email = (firebaseUser?.email || "").toLowerCase();
-  if (email === "mstechsolutionshub@gmail.com" || email === "manassingh1509@gmail.com") {
-    return "Manas Singh";
-  }
   return "Manas Singh";
 }
 
 export default function AdminDashboard() {
   const navigate = useNavigate();
+  const location = useLocation();
+
   const [adminUser, setAdminUser] = useState(null);
   const [adminFullName, setAdminFullName] = useState("Manas Singh");
   const [collegeInfo, setCollegeInfo] = useState({ id: null, name: "" });
   const [students, setStudents] = useState([]);
 
-  // Navigation & Filters
-  const [activeTab, setActiveTab] = useState("dashboard"); // "dashboard" | "students" | "batches" | "settings"
+  // Sync active tab directly with URL path (/admin/dashboard, /admin/students, /admin/batches, /admin/settings)
+  const activeTab = useMemo(() => {
+    const path = location.pathname.toLowerCase();
+    if (path.endsWith("/students")) return "students";
+    if (path.endsWith("/batches")) return "batches";
+    if (path.endsWith("/settings")) return "settings";
+    return "dashboard";
+  }, [location.pathname]);
+
+  const setActiveTab = useCallback(
+    (tab) => {
+      const target = tab === "dashboard" ? "/admin/dashboard" : `/admin/${tab}`;
+      if (location.pathname !== target) {
+        navigate(target);
+      }
+    },
+    [location.pathname, navigate]
+  );
+
+  // Shared Filter Handoffs
   const [lang, setLang] = useState("en");
-  const [search, setSearch] = useState("");
-  const [batchFilter, setBatchFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(8);
+  const [directoryBatchFilter, setDirectoryBatchFilter] = useState("all");
+  const [directoryStatusFilter, setDirectoryStatusFilter] = useState("all");
+  const [directorySelectedId, setDirectorySelectedId] = useState(null);
 
   // UI & Modals
   const [loading, setLoading] = useState(true);
   const [togglingId, setTogglingId] = useState(null);
   const [error, setError] = useState("");
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [selectedStudentId, setSelectedStudentId] = useState(null);
-  const [copiedText, setCopiedText] = useState("");
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
   const formattedDate = useMemo(() => {
@@ -157,13 +155,6 @@ export default function AdminDashboard() {
     navigate("/login");
   };
 
-  const handleCopy = (val) => {
-    if (!val) return;
-    navigator.clipboard?.writeText(String(val));
-    setCopiedText(String(val));
-    setTimeout(() => setCopiedText(""), 1600);
-  };
-
   const handleToggleStudentStatus = async (student) => {
     if (!student || !adminUser?.email) return;
     setTogglingId(student.id);
@@ -211,52 +202,11 @@ export default function AdminDashboard() {
     return { total, active, suspended, batches: batchSummary.length };
   }, [students, batchSummary]);
 
-  const filteredStudents = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return students.filter((st) => {
-      const course = st.course_name || "BCA";
-      const batch = st.batch && st.batch !== "—" ? st.batch : "2025-28";
-      const batchLabel = `${course} · ${batch}`;
-
-      if (batchFilter !== "all" && batchLabel !== batchFilter) return false;
-      if (statusFilter === "active" && !st.is_active) return false;
-      if (statusFilter === "suspended" && st.is_active) return false;
-
-      if (!q) return true;
-      return (
-        (st.name || "").toLowerCase().includes(q) ||
-        (st.email || "").toLowerCase().includes(q) ||
-        (st.roll_number || "").toLowerCase().includes(q) ||
-        batchLabel.toLowerCase().includes(q)
-      );
-    });
-  }, [students, batchFilter, statusFilter, search]);
-
-  useEffect(() => {
-    setPage(1);
-  }, [search, batchFilter, statusFilter, pageSize]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredStudents.length / pageSize));
-  const paginatedStudents = useMemo(() => {
-    const start = (page - 1) * pageSize;
-    return filteredStudents.slice(start, start + pageSize);
-  }, [filteredStudents, page, pageSize]);
-
-  const activeProfile = useMemo(() => {
-    if (selectedStudentId) {
-      const found = students.find((s) => s.id === selectedStudentId);
-      if (found) return found;
-    }
-    return paginatedStudents[0] || filteredStudents[0] || null;
-  }, [selectedStudentId, students, paginatedStudents, filteredStudents]);
-
-  const recentStudents = useMemo(() => {
-    return [...students].slice(0, 5);
-  }, [students]);
+  const recentStudents = useMemo(() => students.slice(0, 5), [students]);
 
   const handleExportCsv = () => {
     const headers = ["Roll Number", "Name", "Email", "Course", "Batch", "College", "Status"];
-    const rows = filteredStudents.map((s) =>
+    const rows = students.map((s) =>
       [
         s.roll_number || "",
         `"${(s.name || "").replace(/"/g, '""')}"`,
@@ -276,6 +226,13 @@ export default function AdminDashboard() {
     a.download = `${(collegeInfo.name || "Institution").replace(/\s+/g, "_")}_Students.csv`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const openStudentsWithFilter = ({ batch = "all", status = "all", studentId = null }) => {
+    setDirectoryBatchFilter(batch);
+    setDirectoryStatusFilter(status);
+    setDirectorySelectedId(studentId);
+    setActiveTab("students");
   };
 
   const collegeDisplayName = collegeInfo.name || "KIOT Kanpur";
@@ -359,7 +316,6 @@ export default function AdminDashboard() {
             </div>
           </div>
 
-          {/* DocuMind Brand Logo */}
           <div
             onClick={() => setActiveTab("dashboard")}
             className="flex items-center gap-3 cursor-pointer"
@@ -538,7 +494,7 @@ export default function AdminDashboard() {
             ))}
           </div>
 
-          {/* Welcome Banner with Actual College Name + Admin */}
+          {/* Welcome Banner */}
           <div className="bg-white rounded-2xl border border-slate-200/90 p-6 shadow-2xs flex flex-wrap items-center justify-between gap-4">
             <div>
               <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
@@ -570,10 +526,7 @@ export default function AdminDashboard() {
           {/* 4 Pastel-Icon KPI Summary Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <div
-              onClick={() => {
-                setStatusFilter("all");
-                setActiveTab("students");
-              }}
+              onClick={() => openStudentsWithFilter({ status: "all" })}
               className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs hover:border-blue-300 transition cursor-pointer"
             >
               <div className="flex items-start justify-between">
@@ -586,10 +539,7 @@ export default function AdminDashboard() {
             </div>
 
             <div
-              onClick={() => {
-                setStatusFilter("active");
-                setActiveTab("students");
-              }}
+              onClick={() => openStudentsWithFilter({ status: "active" })}
               className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs hover:border-emerald-300 transition cursor-pointer"
             >
               <div className="flex items-start justify-between">
@@ -615,10 +565,7 @@ export default function AdminDashboard() {
             </div>
 
             <div
-              onClick={() => {
-                setStatusFilter("suspended");
-                setActiveTab("students");
-              }}
+              onClick={() => openStudentsWithFilter({ status: "suspended" })}
               className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs hover:border-purple-300 transition cursor-pointer"
             >
               <div className="flex items-start justify-between">
@@ -637,604 +584,55 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {/* TAB 1: CLEAN EXECUTIVE DASHBOARD OVERVIEW */}
+          {/* SEPARATE PAGE VIEWS */}
           {activeTab === "dashboard" && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              {/* Left 4 Cols: Course & Batch Distribution */}
-              <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs flex flex-col justify-between space-y-4">
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                      <Layers className="h-4 w-4 text-blue-600" />
-                      Batch Enrollment Health
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("batches")}
-                      className="text-[11px] font-bold text-blue-600 hover:underline cursor-pointer"
-                    >
-                      View All
-                    </button>
-                  </div>
-
-                  {batchSummary.length === 0 ? (
-                    <p className="text-xs text-slate-400 py-8 text-center">
-                      No batches onboarded yet.
-                    </p>
-                  ) : (
-                    <div className="space-y-3.5">
-                      {batchSummary.map((b) => {
-                        const pct = b.total > 0 ? Math.round((b.active / b.total) * 100) : 0;
-                        return (
-                          <div
-                            key={b.key}
-                            onClick={() => {
-                              setBatchFilter(b.key);
-                              setActiveTab("students");
-                            }}
-                            className="p-3.5 rounded-xl border border-slate-100 bg-[#F8FAFC] hover:border-blue-300 cursor-pointer transition space-y-2"
-                          >
-                            <div className="flex items-center justify-between">
-                              <p className="text-xs font-extrabold text-slate-900">
-                                {b.course} · Batch {b.batch}
-                              </p>
-                              <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
-                                {pct}% Active
-                              </span>
-                            </div>
-                            <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
-                              <div
-                                className="h-full bg-[#1D4ED8] rounded-full"
-                                style={{ width: `${pct}%` }}
-                              />
-                            </div>
-                            <p className="text-[11px] text-slate-500">
-                              {b.active} of {b.total} students active
-                            </p>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                <div className="pt-3 border-t border-slate-100 text-xs space-y-1.5">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Institution</span>
-                    <span className="font-bold text-slate-900">{collegeDisplayName}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Admin Controller</span>
-                    <span className="font-semibold text-slate-800">{adminFullName}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Center 5 Cols: Recent Enrolled Students Preview */}
-              <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs flex flex-col justify-between space-y-4">
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                      <Clock className="h-4 w-4 text-blue-600" />
-                      Recent Enrolled Students
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("students")}
-                      className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline cursor-pointer"
-                    >
-                      Open Directory ({stats.total})
-                      <ArrowUpRight className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-
-                  {recentStudents.length === 0 ? (
-                    <p className="text-xs text-slate-400 py-8 text-center">
-                      No students enrolled yet.
-                    </p>
-                  ) : (
-                    <div className="divide-y divide-slate-100">
-                      {recentStudents.map((st) => (
-                        <div
-                          key={st.id}
-                          onClick={() => {
-                            setSelectedStudentId(st.id);
-                            setActiveTab("students");
-                          }}
-                          className="py-2.5 flex items-center justify-between gap-2.5 hover:bg-slate-50 px-2 rounded-xl cursor-pointer transition"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="h-8 w-8 rounded-lg bg-blue-50 text-[#1D4ED8] font-bold text-[11px] flex items-center justify-center shrink-0">
-                              {getInitials(st.name)}
-                            </div>
-                            <div className="min-w-0">
-                              <p className="text-xs font-bold text-slate-900 truncate">{st.name}</p>
-                              <p className="text-[11px] text-slate-500 font-mono truncate">
-                                {st.roll_number || st.email}
-                              </p>
-                            </div>
-                          </div>
-                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-semibold shrink-0">
-                            {st.course_name || "BCA"}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("students")}
-                  className="w-full py-2.5 rounded-xl bg-[#EFF6FF] hover:bg-blue-100/80 text-[#1D4ED8] text-xs font-bold transition cursor-pointer"
-                >
-                  Inspect All {stats.total} Student Profiles →
-                </button>
-              </div>
-
-              {/* Right 3 Cols: Admin Control Actions */}
-              <div className="lg:col-span-3 bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs space-y-3">
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-blue-600" />
-                  Admin Controls
-                </h3>
-
-                <button
-                  type="button"
-                  onClick={() => setUploadOpen(true)}
-                  className="w-full flex items-center gap-3 p-3 rounded-xl border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 text-left transition cursor-pointer"
-                >
-                  <div className="h-9 w-9 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-                    <UploadCloud className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-slate-900">Onboard Students</p>
-                    <p className="text-[11px] text-slate-500">Excel, Paste or Manual</p>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleExportCsv}
-                  className="w-full flex items-center gap-3 p-3 rounded-xl border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/40 text-left transition cursor-pointer"
-                >
-                  <div className="h-9 w-9 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                    <FileSpreadsheet className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-slate-900">Export Roster CSV</p>
-                    <p className="text-[11px] text-slate-500">Download full batch</p>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => loadStudents(adminUser)}
-                  className="w-full flex items-center gap-3 p-3 rounded-xl border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40 text-left transition cursor-pointer"
-                >
-                  <div className="h-9 w-9 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-                    <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-slate-900">Sync Database</p>
-                    <p className="text-[11px] text-slate-500">Refresh Neon &amp; Auth</p>
-                  </div>
-                </button>
-              </div>
-            </div>
+            <AdminOverviewView
+              collegeDisplayName={collegeDisplayName}
+              adminFullName={adminFullName}
+              stats={stats}
+              batchSummary={batchSummary}
+              recentStudents={recentStudents}
+              loading={loading}
+              onSelectBatch={(batchKey) => openStudentsWithFilter({ batch: batchKey })}
+              onSelectStudent={(studentId) => openStudentsWithFilter({ studentId })}
+              onNavigateTab={setActiveTab}
+              onOpenUpload={() => setUploadOpen(true)}
+              onExportCsv={handleExportCsv}
+              onRefresh={() => loadStudents(adminUser)}
+            />
           )}
 
-          {/* TAB 2: DEDICATED 2-PANEL STUDENT DIRECTORY + PROFILE INSPECTOR */}
           {activeTab === "students" && (
-            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-              {/* LEFT (7/12): Search, Filter & Paginated List */}
-              <div className="xl:col-span-7 space-y-3.5">
-                <div className="bg-white rounded-2xl border border-slate-200/90 p-3.5 shadow-2xs flex flex-wrap items-center gap-2.5">
-                  <div className="relative flex-1 min-w-[200px]">
-                    <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                      placeholder="Search student name, roll no, or email..."
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:border-blue-500 outline-none"
-                    />
-                  </div>
-
-                  <select
-                    value={batchFilter}
-                    onChange={(e) => setBatchFilter(e.target.value)}
-                    className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-700 outline-none"
-                  >
-                    <option value="all">All Batches</option>
-                    {batchSummary.map((b) => (
-                      <option key={b.key} value={b.key}>
-                        {b.key}
-                      </option>
-                    ))}
-                  </select>
-
-                  <select
-                    value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
-                    className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-700 outline-none"
-                  >
-                    <option value="all">All Status</option>
-                    <option value="active">Active</option>
-                    <option value="suspended">Suspended</option>
-                  </select>
-
-                  <select
-                    value={pageSize}
-                    onChange={(e) => setPageSize(Number(e.target.value))}
-                    className="px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-700 outline-none"
-                  >
-                    <option value={8}>8 / page</option>
-                    <option value={15}>15 / page</option>
-                    <option value={30}>30 / page</option>
-                  </select>
-                </div>
-
-                <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
-                  <div className="divide-y divide-slate-100">
-                    {paginatedStudents.length === 0 ? (
-                      <div className="py-12 text-center text-xs text-slate-400">
-                        {loading
-                          ? "Loading enrolled students..."
-                          : "No students match your current filter."}
-                      </div>
-                    ) : (
-                      paginatedStudents.map((st) => {
-                        const isSelected = activeProfile?.id === st.id;
-                        return (
-                          <div
-                            key={st.id}
-                            onClick={() => setSelectedStudentId(st.id)}
-                            className={`p-4 cursor-pointer transition flex items-center justify-between gap-3 ${
-                              isSelected
-                                ? "bg-[#EFF6FF]/80 border-l-4 border-l-[#1D4ED8]"
-                                : "hover:bg-slate-50"
-                            }`}
-                          >
-                            <div className="flex items-center gap-3.5 min-w-0">
-                              <div className="h-10 w-10 rounded-xl bg-blue-50 text-[#1D4ED8] border border-blue-100 font-bold text-xs flex items-center justify-center shrink-0">
-                                {getInitials(st.name)}
-                              </div>
-                              <div className="min-w-0">
-                                <p className="font-bold text-[13px] text-slate-900 truncate">
-                                  {st.name}
-                                </p>
-                                <p className="text-xs text-slate-500 truncate mt-0.5">{st.email}</p>
-                                <div className="flex flex-wrap items-center gap-2 mt-1.5 text-[11px]">
-                                  {st.roll_number && (
-                                    <span className="font-mono px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
-                                      {st.roll_number}
-                                    </span>
-                                  )}
-                                  <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 font-semibold">
-                                    {st.course_name || "BCA"}{" "}
-                                    {st.batch && st.batch !== "—" ? `· ${st.batch}` : "· 2025-28"}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="flex flex-col items-end gap-1.5 shrink-0">
-                              <span
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
-                                  st.is_active
-                                    ? "bg-emerald-50 text-emerald-700"
-                                    : "bg-rose-50 text-rose-700"
-                                }`}
-                              >
-                                <span
-                                  className={`h-1.5 w-1.5 rounded-full ${
-                                    st.is_active ? "bg-emerald-500" : "bg-rose-500"
-                                  }`}
-                                />
-                                {st.is_active ? "Active" : "Suspended"}
-                              </span>
-                              <span className="text-[11px] text-blue-600 font-semibold">
-                                {isSelected ? "Viewing Profile →" : "View Profile"}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-
-                  {/* Pagination Footer */}
-                  <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between text-xs text-slate-500">
-                    <span>
-                      Showing{" "}
-                      <strong className="text-slate-800">
-                        {filteredStudents.length === 0 ? 0 : (page - 1) * pageSize + 1}
-                      </strong>
-                      –
-                      <strong className="text-slate-800">
-                        {Math.min(page * pageSize, filteredStudents.length)}
-                      </strong>{" "}
-                      of <strong className="text-slate-800">{filteredStudents.length}</strong>
-                    </span>
-
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={page <= 1}
-                        onClick={() => setPage((p) => Math.max(1, p - 1))}
-                        className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40"
-                      >
-                        <ChevronLeft className="h-4 w-4" />
-                      </button>
-                      <span className="px-2 font-semibold text-slate-700">
-                        {page} / {totalPages}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={page >= totalPages}
-                        onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                        className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40"
-                      >
-                        <ChevronRight className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* RIGHT (5/12): STICKY STUDENT PROFILE CARD */}
-              <div className="xl:col-span-5 xl:sticky xl:top-20 bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs space-y-5">
-                {!activeProfile ? (
-                  <div className="py-16 text-center text-xs text-slate-400">
-                    Select any student from the directory to view their profile.
-                  </div>
-                ) : (
-                  <>
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-blue-600">
-                        <ShieldCheck className="h-4 w-4" />
-                        Student Profile Card
-                      </span>
-                      <span className="text-[11px] font-mono text-slate-400">
-                        ID #{activeProfile.id}
-                      </span>
-                    </div>
-
-                    <div className="rounded-2xl border border-slate-200/80 bg-[#F8FAFC] p-4 flex items-center gap-4">
-                      <div className="h-14 w-14 rounded-2xl bg-[#1E3A8A] text-white font-bold text-lg flex items-center justify-center shrink-0">
-                        {getInitials(activeProfile.name)}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <h3 className="text-base font-extrabold text-slate-900 truncate">
-                          {activeProfile.name}
-                        </h3>
-                        <p className="text-xs text-slate-500 truncate mt-0.5">
-                          {activeProfile.email}
-                        </p>
-                        <span
-                          className={`inline-block mt-2 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                            activeProfile.is_active
-                              ? "bg-emerald-100 text-emerald-700"
-                              : "bg-rose-100 text-rose-700"
-                          }`}
-                        >
-                          {activeProfile.is_active ? "Active Student" : "Suspended"}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="rounded-2xl border border-slate-200/80 divide-y divide-slate-100 text-xs">
-                      <div className="p-3.5 flex items-center justify-between gap-2">
-                        <span className="flex items-center gap-2 text-slate-500">
-                          <Mail className="h-3.5 w-3.5" /> Email
-                        </span>
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="font-semibold text-slate-800 truncate max-w-[190px]">
-                            {activeProfile.email}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleCopy(activeProfile.email)}
-                            className="p-1 rounded hover:bg-slate-100 text-slate-400"
-                          >
-                            {copiedText === activeProfile.email ? (
-                              <Check className="h-3.5 w-3.5 text-emerald-600" />
-                            ) : (
-                              <Copy className="h-3.5 w-3.5" />
-                            )}
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="p-3.5 flex items-center justify-between">
-                        <span className="flex items-center gap-2 text-slate-500">
-                          <Hash className="h-3.5 w-3.5" /> Roll Number
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-mono font-bold text-slate-800">
-                            {activeProfile.roll_number || "—"}
-                          </span>
-                          {activeProfile.roll_number && (
-                            <button
-                              type="button"
-                              onClick={() => handleCopy(activeProfile.roll_number)}
-                              className="p-1 rounded hover:bg-slate-100 text-slate-400"
-                            >
-                              {copiedText === activeProfile.roll_number ? (
-                                <Check className="h-3.5 w-3.5 text-emerald-600" />
-                              ) : (
-                                <Copy className="h-3.5 w-3.5" />
-                              )}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="p-3.5 flex items-center justify-between">
-                        <span className="flex items-center gap-2 text-slate-500">
-                          <Building2 className="h-3.5 w-3.5" /> Institution
-                        </span>
-                        <span className="font-bold text-slate-900">{collegeDisplayName}</span>
-                      </div>
-
-                      <div className="p-3.5 flex items-center justify-between">
-                        <span className="flex items-center gap-2 text-slate-500">
-                          <GraduationCap className="h-3.5 w-3.5" /> Course
-                        </span>
-                        <span className="font-semibold text-slate-800">
-                          {activeProfile.course_name || "BCA"}
-                        </span>
-                      </div>
-
-                      <div className="p-3.5 flex items-center justify-between">
-                        <span className="flex items-center gap-2 text-slate-500">
-                          <Calendar className="h-3.5 w-3.5" /> Batch
-                        </span>
-                        <span className="font-semibold text-slate-800">
-                          {activeProfile.batch && activeProfile.batch !== "—"
-                            ? activeProfile.batch
-                            : "2025–28"}
-                        </span>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={togglingId === activeProfile.id}
-                      onClick={() => handleToggleStudentStatus(activeProfile)}
-                      className={`w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer ${
-                        activeProfile.is_active
-                          ? "bg-rose-600 hover:bg-rose-700 text-white"
-                          : "bg-emerald-600 hover:bg-emerald-700 text-white"
-                      }`}
-                    >
-                      {activeProfile.is_active ? (
-                        <>
-                          <UserX className="h-4 w-4" />
-                          Suspend Student Access
-                        </>
-                      ) : (
-                        <>
-                          <UserCheck className="h-4 w-4" />
-                          Activate Student Access
-                        </>
-                      )}
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
+            <AdminStudentsView
+              students={students}
+              batchSummary={batchSummary}
+              collegeDisplayName={collegeDisplayName}
+              loading={loading}
+              togglingId={togglingId}
+              initialBatchFilter={directoryBatchFilter}
+              initialStatusFilter={directoryStatusFilter}
+              initialSelectedStudentId={directorySelectedId}
+              onToggleStatus={handleToggleStudentStatus}
+              onRefresh={() => loadStudents(adminUser)}
+            />
           )}
 
-          {/* TAB 3: COURSES & BATCHES */}
           {activeTab === "batches" && (
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-6 shadow-2xs space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-extrabold text-slate-900">
-                    {collegeDisplayName} — Courses &amp; Academic Batches
-                  </h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Click any batch card to filter and manage its enrolled students
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setUploadOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
-                >
-                  <UploadCloud className="h-4 w-4" />
-                  Onboard New Batch
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {batchSummary.map((b) => {
-                  const pct = b.total > 0 ? Math.round((b.active / b.total) * 100) : 0;
-                  return (
-                    <div
-                      key={b.key}
-                      onClick={() => {
-                        setBatchFilter(b.key);
-                        setActiveTab("students");
-                      }}
-                      className="p-5 rounded-2xl border border-slate-200 bg-[#F8FAFC] hover:border-blue-400 hover:bg-white cursor-pointer transition space-y-3"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-[#1D4ED8] text-xs font-extrabold">
-                          {b.course}
-                        </span>
-                        <span className="text-[11px] font-bold text-emerald-700">
-                          {pct}% Active
-                        </span>
-                      </div>
-                      <div>
-                        <p className="text-sm font-extrabold text-slate-900">
-                          Academic Batch {b.batch}
-                        </p>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          {collegeDisplayName}
-                        </p>
-                      </div>
-                      <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
-                        <div
-                          className="h-full bg-[#1D4ED8] rounded-full"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                      <p className="text-xs font-bold text-blue-600 pt-1">
-                        {b.active} / {b.total} Students Active →
-                      </p>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            <AdminBatchesView
+              collegeDisplayName={collegeDisplayName}
+              batchSummary={batchSummary}
+              onSelectBatch={(batchKey) => openStudentsWithFilter({ batch: batchKey })}
+              onOpenUpload={() => setUploadOpen(true)}
+            />
           )}
 
-          {/* TAB 4: INSTITUTION SETTINGS */}
           {activeTab === "settings" && (
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-6 shadow-2xs max-w-2xl space-y-4 text-xs">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div>
-                  <h2 className="text-base font-extrabold text-slate-900">
-                    Institution Profile &amp; Governance Settings
-                  </h2>
-                  <p className="text-slate-500 mt-0.5">
-                    Verified tenant configuration for {collegeDisplayName}
-                  </p>
-                </div>
-                <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 font-bold">
-                  Active Tenant
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-                  <p className="text-[11px] text-slate-500">Institution Name</p>
-                  <p className="text-sm font-extrabold text-slate-900 mt-0.5">
-                    {collegeDisplayName}
-                  </p>
-                </div>
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-                  <p className="text-[11px] text-slate-500">Tenant ID</p>
-                  <p className="text-sm font-mono font-bold text-slate-900 mt-0.5">
-                    #{collegeInfo.id || 1}
-                  </p>
-                </div>
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-                  <p className="text-[11px] text-slate-500">Assigned Admin Name</p>
-                  <p className="text-sm font-extrabold text-slate-900 mt-0.5">{adminFullName}</p>
-                </div>
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-                  <p className="text-[11px] text-slate-500">Admin Login Email</p>
-                  <p className="text-sm font-semibold text-slate-800 mt-0.5 truncate">
-                    {adminUser?.email}
-                  </p>
-                </div>
-              </div>
-            </div>
+            <AdminSettingsView
+              collegeInfo={collegeInfo}
+              collegeDisplayName={collegeDisplayName}
+              adminFullName={adminFullName}
+              adminEmail={adminUser?.email}
+            />
           )}
         </main>
       </div>

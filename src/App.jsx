@@ -47,7 +47,12 @@ import TrainerLayout from "./layouts/TrainerLayout";
 import TrainerDashboard from "./pages/TrainerDashboard";
 
 // 🏛️ INSTITUTION / COLLEGE ADMIN PAGE
+import AdminBacthesView from "./admin/AdminBatchesView";
 import AdminDashboard from "./admin/AdminDashboard";
+import AdminOverview from "./admin/AdminOverview";
+import AdminSettings from "./admin/AdminSettings";
+import AdminStudentsview from "./admin/AdminStudentsView";
+
 
 // 🛡️ SUPER ADMIN COMMAND CENTER 
 import SuperAdminShortcutListener from "./super-admin/SuperAdminShortcutListener";
@@ -307,7 +312,10 @@ export default function App() {
           {/* 🏛️ COLLEGE / INSTITUTION ADMIN ROUTES */}
           {/* ========================================== */}
           <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
-          <Route path="/admin/*" element={<AdminDashboard />} />
+          <Route path="/admin/dashboard" element={<AdminDashboard />} />
+          <Route path="/admin/students" element={<AdminDashboard />} />
+          <Route path="/admin/batches" element={<AdminDashboard />} />
+          <Route path="/admin/settings" element={<AdminDashboard />} />
 
           {/* ========================================== */}
           {/* 🛡️ PRIVATE SUPER ADMIN COMMAND CENTER */}
