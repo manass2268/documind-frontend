@@ -68,16 +68,53 @@ const AiBehavior = () => <div className="p-6 text-2xl font-bold text-slate-800">
 const StudentList = () => <div className="p-6 text-2xl font-bold text-slate-800">Student Management</div>;
 const AnalyticsPage = () => <div className="p-6 text-2xl font-bold text-slate-800">Performance Analytics</div>;
 
-// 🛡️ GLOBAL ACCOUNT SUSPENSION GUARD
+// 🛡️ GLOBAL REAL-TIME ACCOUNT SUSPENSION GUARD (Role-Aware: Super Admin / College Admin / Trainer)
 const AccountStatusGuard = () => {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const [suspendedNotice, setSuspendedNotice] = useState(false);
+  const [suspendedNotice, setSuspendedNotice] = useState("");
 
   useEffect(() => {
     if (pathname.startsWith(SUPER_ADMIN_ROUTE)) return;
 
     let cancelled = false;
+
+    const resolveSuspensionMessage = (data) => {
+      const detail = String(data?.detail || data?.message || "");
+      const actorRole = String(
+        data?.suspended_by_role || data?.actor_role || ""
+      ).toLowerCase();
+      const actorName = data?.suspended_by_name || data?.college_name || "";
+
+      if (actorRole === "super_admin" || /super[\s_-]*admin/i.test(detail)) {
+        return "Your account has been suspended by Super Admin. Please contact platform support.";
+      }
+      if (
+        actorRole === "trainer" ||
+        actorRole === "super_trainer" ||
+        /super[\s_-]*trainer|trainer|faculty/i.test(detail)
+      ) {
+        return `Your account has been suspended by ${
+          actorName ? `${actorName} (Trainer)` : "Super Trainer"
+        }. Please contact your instructor.`;
+      }
+      if (
+        actorRole === "admin" ||
+        actorRole === "college_admin" ||
+        /college[\s_-]*admin|institution[\s_-]*admin|by admin/i.test(detail)
+      ) {
+        return `Your account has been suspended by ${
+          actorName ? `${actorName} Admin` : "College Admin"
+        }. Please contact your institution administration.`;
+      }
+
+      const cleaned = detail.replace(/^ACCOUNT_SUSPENDED[:\s-]*/i, "").trim();
+      if (cleaned && !cleaned.toLowerCase().includes("deactivated")) {
+        return cleaned;
+      }
+
+      return "Your account has been suspended by your Administrator. Please contact support.";
+    };
 
     const verifyActiveStatus = async (firebaseUser) => {
       if (!firebaseUser?.email || cancelled) return;
@@ -100,11 +137,13 @@ const AccountStatusGuard = () => {
             detail.toLowerCase().includes("deactivated") ||
             detail.toLowerCase().includes("suspended")
           ) {
+            const dynamicMsg = resolveSuspensionMessage(data);
             await signOut(auth).catch(() => {});
             localStorage.removeItem("token");
             localStorage.removeItem("user");
+            sessionStorage.setItem("suspension_notice", dynamicMsg);
             if (!cancelled) {
-              setSuspendedNotice(true);
+              setSuspendedNotice(dynamicMsg);
               if (pathname !== "/login") {
                 navigate("/login?suspended=1", { replace: true });
               }
@@ -126,25 +165,36 @@ const AccountStatusGuard = () => {
       if (auth.currentUser) {
         verifyActiveStatus(auth.currentUser);
       }
-    }, 20000);
+    }, 5000);
+
+    const handleFocus = () => {
+      if (auth.currentUser) {
+        verifyActiveStatus(auth.currentUser);
+      }
+    };
+    window.addEventListener("focus", handleFocus);
 
     return () => {
       cancelled = true;
       unsubscribe();
       clearInterval(intervalId);
+      window.removeEventListener("focus", handleFocus);
     };
   }, [pathname, navigate]);
 
   if (!suspendedNotice) return null;
 
   return (
-    <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[9999] max-w-md w-[92%] rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs text-rose-800 shadow-lg flex items-center justify-between gap-3">
+    <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[9999] max-w-md w-[92%] rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs text-rose-800 shadow-lg flex items-center justify-between gap-3">
       <span>
-        <strong>Account Suspended:</strong> Your account has been suspended by Super Admin. Please contact support.
+        <strong>Account Suspended:</strong> {suspendedNotice}
       </span>
       <button
-        onClick={() => setSuspendedNotice(false)}
-        className="px-2 py-0.5 rounded bg-rose-600 text-white font-semibold shrink-0"
+        onClick={() => {
+          sessionStorage.removeItem("suspension_notice");
+          setSuspendedNotice("");
+        }}
+        className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold shrink-0 cursor-pointer"
       >
         OK
       </button>
