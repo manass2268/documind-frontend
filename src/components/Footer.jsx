@@ -31,11 +31,11 @@ export default function Footer() {
               </div>
               <div className="flex items-center gap-3">
                 <Phone className="text-[#4DA8DA] shrink-0" size={16} />
-                <span className="text-gray-400 hover:text-white transition-colors cursor-pointer">+91-11-23344689</span>
+                <span className="text-gray-400 hover:text-white transition-colors cursor-pointer">+91-0000000000</span>
               </div>
               <div className="flex items-center gap-3">
                 <Mail className="text-[#4DA8DA] shrink-0" size={16} />
-                <span className="text-gray-400 hover:text-white transition-colors cursor-pointer">support-documind@mospi.gov.in</span>
+                <span className="text-gray-400 hover:text-white transition-colors cursor-pointer">mstechsolutionshub@gamil.com    </span>
               </div>
             </div>
           </div>
