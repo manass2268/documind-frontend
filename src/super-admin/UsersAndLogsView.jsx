@@ -46,18 +46,19 @@ function getCookie(name) {
   return match ? decodeURIComponent(match[2]) : "";
 }
 
-// Automatically uses saApi.js helper if exported, otherwise sends full credentials + CSRF + Gateway headers
+// Automatically uses saApi.js helper without duplicating /api/super-admin prefix
 async function saRequest(path, options = {}) {
   const method = (options.method || "GET").toUpperCase();
   const bodyObj = options.body ? JSON.parse(options.body) : undefined;
+  const cleanSubPath = path.replace(/^\/api\/super-admin/, "");
 
   const client = saApiModule.default || saApiModule;
-  if (method === "GET" && typeof client.get === "function") return client.get(path);
-  if (method === "POST" && typeof client.post === "function") return client.post(path, bodyObj);
-  if (method === "PATCH" && typeof client.patch === "function") return client.patch(path, bodyObj);
-  if (typeof client.saFetch === "function") return client.saFetch(path, options);
-  if (typeof client.apiFetch === "function") return client.apiFetch(path, options);
-  if (typeof client.request === "function") return client.request(path, options);
+  if (method === "GET" && typeof client.get === "function") return client.get(cleanSubPath);
+  if (method === "POST" && typeof client.post === "function") return client.post(cleanSubPath, bodyObj);
+  if (method === "PATCH" && typeof client.patch === "function") return client.patch(cleanSubPath, bodyObj);
+  if (typeof client.saFetch === "function") return client.saFetch(cleanSubPath, options);
+  if (typeof client.apiFetch === "function") return client.apiFetch(cleanSubPath, options);
+  if (typeof client.request === "function") return client.request(cleanSubPath, options);
 
   const csrfToken =
     getCookie("sa_csrf_token") ||
@@ -78,7 +79,8 @@ async function saRequest(path, options = {}) {
     ...(options.headers || {}),
   };
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
+  const fullPath = path.startsWith("/api/super-admin") ? path : `/api/super-admin${cleanSubPath}`;
+  const res = await fetch(`${API_BASE_URL}${fullPath}`, {
     credentials: "include",
     ...options,
     headers,
@@ -211,18 +213,20 @@ export default function UsersAndLogsView({
       if (uRes.status === "fulfilled") {
         const list = Array.isArray(uRes.value) ? uRes.value : uRes.value?.users || [];
         setUsers(list);
+        if (cRes.status === "fulfilled") {
+          const cList = Array.isArray(cRes.value) ? cRes.value : cRes.value?.colleges || [];
+          setColleges(cList);
+        }
+        if (lRes.status === "fulfilled") {
+          const lList = Array.isArray(lRes.value) ? lRes.value : lRes.value?.logs || [];
+          setLogs(lList);
+        }
       } else {
-        setFetchError(uRes.reason?.message || "Failed to load users.");
-      }
-
-      if (cRes.status === "fulfilled") {
-        const cList = Array.isArray(cRes.value) ? cRes.value : cRes.value?.colleges || [];
-        setColleges(cList);
-      }
-
-      if (lRes.status === "fulfilled") {
-        const lList = Array.isArray(lRes.value) ? lRes.value : lRes.value?.logs || [];
-        setLogs(lList);
+        // Fallback to main Super Admin overview payload if individual routes aren't mounted yet
+        const overview = await saRequest("/api/super-admin/overview");
+        setUsers(overview?.users || overview?.recent_registrations || []);
+        setColleges(overview?.colleges || []);
+        setLogs(overview?.recent_events || overview?.logs || []);
       }
 
       if (forceParentRefresh && onRefresh) {
