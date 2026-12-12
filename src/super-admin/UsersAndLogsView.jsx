@@ -34,11 +34,13 @@ import {
 import UploadStudents from "../components/UploadStudents";
 import * as saApiModule from "./saApi";
 
+const PROD_BACKEND_URL = "https://documind-backend-84cf.onrender.com";
+
 const API_BASE_URL = (
   import.meta.env.VITE_API_URL ||
   (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
     ? "http://127.0.0.1:8000"
-    : "https://documind-backend-84cf.onrender.com")
+    : PROD_BACKEND_URL)
 ).replace(/\/$/, "");
 
 const GATEWAY_KEY =
@@ -57,12 +59,20 @@ async function saRequest(path, options = {}) {
   const cleanSubPath = path.replace(/^\/api\/super-admin/, "");
 
   const client = saApiModule.default || saApiModule;
-  if (method === "GET" && typeof client.get === "function") return client.get(cleanSubPath);
-  if (method === "POST" && typeof client.post === "function") return client.post(cleanSubPath, bodyObj);
-  if (method === "PATCH" && typeof client.patch === "function") return client.patch(cleanSubPath, bodyObj);
-  if (typeof client.saFetch === "function") return client.saFetch(cleanSubPath, options);
-  if (typeof client.apiFetch === "function") return client.apiFetch(cleanSubPath, options);
-  if (typeof client.request === "function") return client.request(cleanSubPath, options);
+  try {
+    if (method === "GET" && typeof client.get === "function") return await client.get(cleanSubPath);
+    if (method === "POST" && typeof client.post === "function") return await client.post(cleanSubPath, bodyObj);
+    if (method === "PATCH" && typeof client.patch === "function") return await client.patch(cleanSubPath, bodyObj);
+    if (typeof client.saFetch === "function") return await client.saFetch(cleanSubPath, options);
+    if (typeof client.apiFetch === "function") return await client.apiFetch(cleanSubPath, options);
+    if (typeof client.request === "function") return await client.request(cleanSubPath, options);
+  } catch (clientErr) {
+    // If local server isn't running (Failed to fetch), retry against Render backend automatically
+    const msg = String(clientErr?.message || "");
+    if (!/failed to fetch|networkerror/i.test(msg) || API_BASE_URL === PROD_BACKEND_URL) {
+      throw clientErr;
+    }
+  }
 
   const csrfToken =
     getCookie("sa_csrf_token") ||
@@ -84,7 +94,12 @@ async function saRequest(path, options = {}) {
   };
 
   const fullPath = path.startsWith("/api/super-admin") ? path : `/api/super-admin${cleanSubPath}`;
-  const res = await fetch(`${API_BASE_URL}${fullPath}`, {
+  const targetBase =
+    API_BASE_URL.includes("127.0.0.1") || API_BASE_URL.includes("localhost")
+      ? PROD_BACKEND_URL
+      : API_BASE_URL;
+
+  const res = await fetch(`${targetBase}${fullPath}`, {
     credentials: "include",
     ...options,
     headers,
@@ -166,7 +181,7 @@ export default function UsersAndLogsView({
   const [statusFilter, setStatusFilter] = useState("all");
   const [sortBy, setSortBy] = useState("roll_asc");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(12);
+  const [pageSize, setPageSize] = useState(10);
 
   // Selection, Slide-Over Drawer & Modals
   const [drawerUserId, setDrawerUserId] = useState(null);
@@ -324,11 +339,10 @@ export default function UsersAndLogsView({
     if (!user || user.role === "super_admin") return;
     setTogglingId(user.id);
     try {
-      const nextStatus = !user.is_active;
-      await saRequest(`/api/super-admin/users/${user.id}/status`, {
+      const res = await saRequest(`/api/super-admin/users/${user.id}/toggle-active`, {
         method: "PATCH",
-        body: JSON.stringify({ is_active: nextStatus }),
       });
+      const nextStatus = typeof res?.is_active === "boolean" ? res.is_active : !user.is_active;
       setUsers((prev) =>
         prev.map((item) => (item.id === user.id ? { ...item, is_active: nextStatus } : item))
       );
@@ -350,9 +364,8 @@ export default function UsersAndLogsView({
     setBulkProcessing(true);
     try {
       for (const u of targets) {
-        await saRequest(`/api/super-admin/users/${u.id}/status`, {
+        await saRequest(`/api/super-admin/users/${u.id}/toggle-active`, {
           method: "PATCH",
-          body: JSON.stringify({ is_active: targetActive }),
         });
       }
       const targetIdSet = new Set(targets.map((t) => t.id));
@@ -374,7 +387,7 @@ export default function UsersAndLogsView({
     setCreateError("");
     setCreating(true);
     try {
-      await saRequest("/api/super-admin/users", {
+      await saRequest("/api/super-admin/users/create", {
         method: "POST",
         body: JSON.stringify({
           name: createForm.name.trim(),
@@ -531,19 +544,19 @@ export default function UsersAndLogsView({
   ];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Top Executive Header */}
-      <div className={`rounded-2xl border p-5 flex flex-wrap items-center justify-between gap-4 ${cardClass}`}>
+      <div className={`rounded-2xl border p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 ${cardClass}`}>
         <div>
-          <h1 className="text-xl font-bold tracking-tight">
+          <h1 className="text-lg sm:text-xl font-bold tracking-tight">
             Global Identity &amp; Access Directory
           </h1>
-          <p className={`text-xs mt-1 ${mutedText}`}>
+          <p className={`text-xs mt-0.5 ${mutedText}`}>
             Centralized user governance across tenants — filter by role, bulk-manage access, or click any row to inspect
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setShowUploadModal(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
@@ -552,7 +565,10 @@ export default function UsersAndLogsView({
             Bulk Upload Students
           </button>
           <button
-            onClick={() => setShowCreateModal(true)}
+            onClick={() => {
+              setCreateError("");
+              setShowCreateModal(true);
+            }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
           >
             <UserPlus className="h-3.5 w-3.5" />
@@ -589,7 +605,7 @@ export default function UsersAndLogsView({
       )}
 
       {/* Segmented Role Tabs + Search & Filter Toolbar */}
-      <div className={`rounded-2xl border p-4 space-y-3.5 ${cardClass}`}>
+      <div className={`rounded-2xl border p-3.5 space-y-3 ${cardClass}`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Role Segmented Tabs */}
           <div className={`inline-flex flex-wrap p-1 rounded-xl border ${subSurface}`}>
@@ -601,7 +617,7 @@ export default function UsersAndLogsView({
                   key={tab.key}
                   type="button"
                   onClick={() => setRoleFilter(tab.key)}
-                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                     active
                       ? "bg-indigo-600 text-white shadow-xs"
                       : `${mutedText} hover:text-slate-200`
@@ -626,8 +642,8 @@ export default function UsersAndLogsView({
           </div>
 
           {/* Search + Dropdowns */}
-          <div className="flex flex-wrap items-center gap-2 flex-1 justify-end min-w-[280px]">
-            <div className="relative flex-1 max-w-xs min-w-[200px]">
+          <div className="flex flex-wrap items-center gap-2 flex-1 justify-end min-w-[260px]">
+            <div className="relative flex-1 max-w-xs min-w-[180px]">
               <Search className={`h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${mutedText}`} />
               <input
                 type="text"
@@ -723,19 +739,19 @@ export default function UsersAndLogsView({
         )}
       </div>
 
-      {/* Full-Width Enterprise Data Table */}
+      {/* Aligned 6-Column Enterprise Data Table */}
       <div className={`rounded-2xl border overflow-hidden ${cardClass}`}>
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr
-                className={`border-b text-[11px] font-bold uppercase tracking-wider ${
+                className={`border-b text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${
                   dark
                     ? "bg-[#080C18]/90 border-slate-800 text-slate-400"
                     : "bg-slate-50 border-slate-200 text-slate-500"
                 }`}
               >
-                <th className="py-3.5 pl-4 pr-2 w-10">
+                <th className="py-3 pl-4 pr-2 w-9">
                   <button
                     type="button"
                     onClick={toggleSelectAllOnPage}
@@ -748,18 +764,17 @@ export default function UsersAndLogsView({
                     )}
                   </button>
                 </th>
-                <th className="py-3.5 px-3">User &amp; Identity</th>
-                <th className="py-3.5 px-3">Role</th>
-                <th className="py-3.5 px-3">Institution &amp; Batch</th>
-                <th className="py-3.5 px-3">Roll Number</th>
-                <th className="py-3.5 px-3">Status</th>
-                <th className="py-3.5 px-4 text-right">Actions</th>
+                <th className="py-3 px-3">User &amp; Identity</th>
+                <th className="py-3 px-3">Role</th>
+                <th className="py-3 px-3">Institution &amp; Batch</th>
+                <th className="py-3 px-3">Status</th>
+                <th className="py-3 pl-3 pr-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className={`divide-y ${dividerClass}`}>
               {paginatedUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className={`py-14 text-center ${mutedText}`}>
+                  <td colSpan={6} className={`py-14 text-center ${mutedText}`}>
                     No accounts match your current filters.
                   </td>
                 </tr>
@@ -786,7 +801,7 @@ export default function UsersAndLogsView({
                         dark ? "hover:bg-slate-800/45" : "hover:bg-slate-50"
                       }`}
                     >
-                      <td className="py-3.5 pl-4 pr-2" onClick={(e) => e.stopPropagation()}>
+                      <td className="py-3 pl-4 pr-2 w-9" onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
                           onClick={(e) => toggleRowCheck(u.id, e)}
@@ -800,29 +815,42 @@ export default function UsersAndLogsView({
                         </button>
                       </td>
 
-                      <td className="py-3.5 px-3">
-                        <div className="flex items-center gap-3">
+                      <td className="py-3 px-3 max-w-[270px]">
+                        <div className="flex items-center gap-3 min-w-0">
                           <div
                             className={`h-9 w-9 rounded-xl bg-gradient-to-br ${roleInfo.avatar} text-white font-bold text-xs flex items-center justify-center shrink-0`}
                           >
                             {getInitials(u.name)}
                           </div>
-                          <div className="min-w-0">
-                            <p className="font-bold text-[13px] truncate">{u.name}</p>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <p className="font-bold text-[13px] truncate">{u.name}</p>
+                              {meta.rollNo && (
+                                <span
+                                  className={`font-mono text-[10px] px-1.5 py-0.5 rounded border shrink-0 ${
+                                    dark
+                                      ? "bg-[#080C18] border-slate-700 text-slate-300"
+                                      : "bg-slate-100 border-slate-200 text-slate-700"
+                                  }`}
+                                >
+                                  {meta.rollNo}
+                                </span>
+                              )}
+                            </div>
                             <p className={`text-[11px] truncate ${mutedText}`}>{u.email}</p>
                           </div>
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-3">
+                      <td className="py-3 px-3 whitespace-nowrap">
                         <span
-                          className={`px-2.5 py-0.5 rounded-md border text-[10px] font-bold uppercase ${roleInfo.badge}`}
+                          className={`inline-block px-2.5 py-0.5 rounded-md border text-[10px] font-bold uppercase whitespace-nowrap ${roleInfo.badge}`}
                         >
                           {roleInfo.label}
                         </span>
                       </td>
 
-                      <td className="py-3.5 px-3">
+                      <td className="py-3 px-3 whitespace-nowrap">
                         <p className="font-semibold">{collegeLabel}</p>
                         {meta.course && (
                           <p className={`text-[11px] ${mutedText}`}>
@@ -831,13 +859,9 @@ export default function UsersAndLogsView({
                         )}
                       </td>
 
-                      <td className="py-3.5 px-3 font-mono text-[11px]">
-                        {meta.rollNo || "—"}
-                      </td>
-
-                      <td className="py-3.5 px-3">
+                      <td className="py-3 px-3 whitespace-nowrap">
                         <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${
                             u.is_active
                               ? "bg-emerald-500/15 text-emerald-400"
                               : "bg-rose-500/15 text-rose-400"
@@ -853,10 +877,10 @@ export default function UsersAndLogsView({
                       </td>
 
                       <td
-                        className="py-3.5 px-4 text-right"
+                        className="py-3 pl-3 pr-4 text-right whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <div className="inline-flex items-center gap-1.5">
+                        <div className="inline-flex items-center justify-end gap-1.5">
                           <button
                             type="button"
                             onClick={() => setDrawerUserId(u.id)}
@@ -917,8 +941,8 @@ export default function UsersAndLogsView({
               onChange={(e) => setPageSize(Number(e.target.value))}
               className={`px-2 py-1 rounded-lg border text-[11px] outline-none ${subSurface}`}
             >
-              <option value={12}>12 rows</option>
-              <option value={25}>25 rows</option>
+              <option value={10}>10 rows</option>
+              <option value={20}>20 rows</option>
               <option value={50}>50 rows</option>
             </select>
           </div>
