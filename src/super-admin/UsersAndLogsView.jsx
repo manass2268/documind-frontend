@@ -25,6 +25,11 @@ import {
   X,
   Sparkles,
   UserCog,
+  ArrowUpDown,
+  CheckSquare,
+  Square,
+  SlidersHorizontal,
+  Eye,
 } from "lucide-react";
 import UploadStudents from "../components/UploadStudents";
 import * as saApiModule from "./saApi";
@@ -46,7 +51,6 @@ function getCookie(name) {
   return match ? decodeURIComponent(match[2]) : "";
 }
 
-// Automatically uses saApi.js helper without duplicating /api/super-admin prefix
 async function saRequest(path, options = {}) {
   const method = (options.method || "GET").toUpperCase();
   const bodyObj = options.body ? JSON.parse(options.body) : undefined;
@@ -96,25 +100,21 @@ async function saRequest(path, options = {}) {
 const ROLE_META = {
   super_admin: {
     label: "Super Admin",
-    short: "Super Admins",
     badge: "bg-amber-500/15 text-amber-400 border-amber-500/30",
     avatar: "from-amber-500 to-orange-600",
   },
   admin: {
     label: "College Admin",
-    short: "College Admins",
     badge: "bg-indigo-500/15 text-indigo-400 border-indigo-500/30",
     avatar: "from-indigo-500 to-violet-600",
   },
   trainer: {
     label: "Trainer",
-    short: "Trainers",
     badge: "bg-cyan-500/15 text-cyan-400 border-cyan-500/30",
     avatar: "from-cyan-500 to-blue-600",
   },
   learner: {
-    label: "Learner",
-    short: "Students",
+    label: "Student",
     badge: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
     avatar: "from-emerald-500 to-teal-600",
   },
@@ -156,18 +156,21 @@ export default function UsersAndLogsView({
   const [loading, setLoading] = useState(false);
   const [fetchError, setFetchError] = useState("");
   const [togglingId, setTogglingId] = useState(null);
+  const [bulkProcessing, setBulkProcessing] = useState(false);
   const hasFetchedRef = useRef(false);
 
-  // Filters & Pagination
+  // Filters, Sorting & Pagination
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
   const [collegeFilter, setCollegeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [sortBy, setSortBy] = useState("roll_asc");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(8);
+  const [pageSize, setPageSize] = useState(12);
 
-  // Active Profile Inspector + Modals
-  const [selectedUserId, setSelectedUserId] = useState(null);
+  // Selection, Slide-Over Drawer & Modals
+  const [drawerUserId, setDrawerUserId] = useState(null);
+  const [checkedIds, setCheckedIds] = useState([]);
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [copiedText, setCopiedText] = useState("");
@@ -183,21 +186,15 @@ export default function UsersAndLogsView({
   const [createError, setCreateError] = useState("");
 
   useEffect(() => {
-    if (Array.isArray(initialUsers) && initialUsers.length > 0) {
-      setUsers(initialUsers);
-    }
+    if (Array.isArray(initialUsers) && initialUsers.length > 0) setUsers(initialUsers);
   }, [initialUsers]);
 
   useEffect(() => {
-    if (Array.isArray(initialColleges) && initialColleges.length > 0) {
-      setColleges(initialColleges);
-    }
+    if (Array.isArray(initialColleges) && initialColleges.length > 0) setColleges(initialColleges);
   }, [initialColleges]);
 
   useEffect(() => {
-    if (Array.isArray(initialLogs) && initialLogs.length > 0) {
-      setLogs(initialLogs);
-    }
+    if (Array.isArray(initialLogs) && initialLogs.length > 0) setLogs(initialLogs);
   }, [initialLogs]);
 
   const fetchDirectoryData = async (forceParentRefresh = false) => {
@@ -222,16 +219,13 @@ export default function UsersAndLogsView({
           setLogs(lList);
         }
       } else {
-        // Fallback to main Super Admin overview payload if individual routes aren't mounted yet
         const overview = await saRequest("/api/super-admin/overview");
         setUsers(overview?.users || overview?.recent_registrations || []);
         setColleges(overview?.colleges || []);
         setLogs(overview?.recent_events || overview?.logs || []);
       }
 
-      if (forceParentRefresh && onRefresh) {
-        onRefresh();
-      }
+      if (forceParentRefresh && onRefresh) onRefresh();
     } catch (err) {
       setFetchError(err?.message || "Failed to load directory.");
     } finally {
@@ -265,7 +259,7 @@ export default function UsersAndLogsView({
 
   const filteredUsers = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return users.filter((u) => {
+    const list = users.filter((u) => {
       if (roleFilter !== "all" && u.role !== roleFilter) return false;
       if (collegeFilter !== "all" && String(u.college_id || "") !== String(collegeFilter)) {
         return false;
@@ -285,11 +279,20 @@ export default function UsersAndLogsView({
         (meta.batch || "").toLowerCase().includes(q)
       );
     });
-  }, [users, roleFilter, collegeFilter, statusFilter, search, collegeMap]);
+
+    return [...list].sort((a, b) => {
+      if (sortBy === "name_asc") return (a.name || "").localeCompare(b.name || "");
+      if (sortBy === "newest") return Number(b.id || 0) - Number(a.id || 0);
+      const rA = extractStudentMeta(a).rollNo || "";
+      const rB = extractStudentMeta(b).rollNo || "";
+      return String(rA).localeCompare(String(rB), undefined, { numeric: true });
+    });
+  }, [users, roleFilter, collegeFilter, statusFilter, sortBy, search, collegeMap]);
 
   useEffect(() => {
     setPage(1);
-  }, [search, roleFilter, collegeFilter, statusFilter, pageSize]);
+    setCheckedIds([]);
+  }, [search, roleFilter, collegeFilter, statusFilter, sortBy, pageSize]);
 
   const totalPages = Math.max(1, Math.ceil(filteredUsers.length / pageSize));
   const paginatedUsers = useMemo(() => {
@@ -297,21 +300,18 @@ export default function UsersAndLogsView({
     return filteredUsers.slice(start, start + pageSize);
   }, [filteredUsers, page, pageSize]);
 
-  const activeProfile = useMemo(() => {
-    if (selectedUserId) {
-      const found = users.find((u) => u.id === selectedUserId);
-      if (found) return found;
-    }
-    return paginatedUsers[0] || filteredUsers[0] || null;
-  }, [selectedUserId, users, paginatedUsers, filteredUsers]);
+  const activeDrawerUser = useMemo(() => {
+    if (!drawerUserId) return null;
+    return users.find((u) => u.id === drawerUserId) || null;
+  }, [drawerUserId, users]);
 
   const activeProfileLogs = useMemo(() => {
-    if (!activeProfile) return [];
-    const targetEmail = (activeProfile.email || "").toLowerCase();
+    if (!activeDrawerUser) return [];
+    const targetEmail = (activeDrawerUser.email || "").toLowerCase();
     return logs
       .filter((ev) => (ev.actor_email || "").toLowerCase() === targetEmail)
-      .slice(0, 5);
-  }, [activeProfile, logs]);
+      .slice(0, 6);
+  }, [activeDrawerUser, logs]);
 
   const handleCopy = (val) => {
     if (!val) return;
@@ -336,6 +336,36 @@ export default function UsersAndLogsView({
       alert(err?.message || "Failed to update user status.");
     } finally {
       setTogglingId(null);
+    }
+  };
+
+  const handleBulkStatus = async (targetActive) => {
+    const targets = filteredUsers.filter(
+      (u) =>
+        checkedIds.includes(u.id) &&
+        u.role !== "super_admin" &&
+        u.is_active !== targetActive
+    );
+    if (targets.length === 0) return;
+    setBulkProcessing(true);
+    try {
+      for (const u of targets) {
+        await saRequest(`/api/super-admin/users/${u.id}/status`, {
+          method: "PATCH",
+          body: JSON.stringify({ is_active: targetActive }),
+        });
+      }
+      const targetIdSet = new Set(targets.map((t) => t.id));
+      setUsers((prev) =>
+        prev.map((item) =>
+          targetIdSet.has(item.id) ? { ...item, is_active: targetActive } : item
+        )
+      );
+      setCheckedIds([]);
+    } catch (err) {
+      alert(err?.message || "Bulk status update failed.");
+    } finally {
+      setBulkProcessing(false);
     }
   };
 
@@ -364,8 +394,13 @@ export default function UsersAndLogsView({
   };
 
   const handleExportCsv = () => {
+    const exportList =
+      checkedIds.length > 0
+        ? filteredUsers.filter((u) => checkedIds.includes(u.id))
+        : filteredUsers;
+
     const headers = ["ID", "Name", "Email", "Roll No", "Role", "College", "Course", "Batch", "Status"];
-    const rows = filteredUsers.map((u) => {
+    const rows = exportList.map((u) => {
       const meta = extractStudentMeta(u);
       const cName = u.college_name || collegeMap[u.college_id] || "Platform";
       return [
@@ -386,14 +421,35 @@ export default function UsersAndLogsView({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `documind_users_${roleFilter}_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `documind_directory_${roleFilter}_${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const allPageChecked =
+    paginatedUsers.length > 0 && paginatedUsers.every((u) => checkedIds.includes(u.id));
+
+  const toggleSelectAllOnPage = () => {
+    if (allPageChecked) {
+      const pageSet = new Set(paginatedUsers.map((u) => u.id));
+      setCheckedIds((prev) => prev.filter((id) => !pageSet.has(id)));
+    } else {
+      const merged = new Set([...checkedIds, ...paginatedUsers.map((u) => u.id)]);
+      setCheckedIds(Array.from(merged));
+    }
+  };
+
+  const toggleRowCheck = (id, e) => {
+    e.stopPropagation();
+    setCheckedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
   };
 
   const cardClass = dark
     ? "bg-[#0E1426]/95 border-slate-800/90 text-slate-100"
     : "bg-white border-slate-200 text-slate-900";
+  const subSurface = dark ? "bg-[#080C18] border-slate-800" : "bg-slate-50 border-slate-200";
   const mutedText = dark ? "text-slate-400" : "text-slate-500";
   const dividerClass = dark ? "divide-slate-800/70" : "divide-slate-200/80";
 
@@ -404,7 +460,7 @@ export default function UsersAndLogsView({
           <div>
             <h2 className="text-lg font-semibold flex items-center gap-2">
               <FileText className="h-5 w-5 text-indigo-400" />
-              Immutable Security & Audit Trail
+              Immutable Security &amp; Audit Trail
             </h2>
             <p className={`text-xs ${mutedText}`}>
               Cryptographically logged authentication, role mutations, and tenant actions
@@ -412,11 +468,7 @@ export default function UsersAndLogsView({
           </div>
           <button
             onClick={() => fetchDirectoryData(true)}
-            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium ${
-              dark
-                ? "border-slate-700 bg-[#080C18] hover:bg-slate-800 text-slate-200"
-                : "border-slate-300 bg-slate-50 text-slate-700"
-            }`}
+            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium ${subSurface}`}
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             Refresh Logs
@@ -471,86 +523,54 @@ export default function UsersAndLogsView({
     );
   }
 
-  const summaryCards = [
-    {
-      key: "all",
-      label: "All Directory Accounts",
-      count: roleCounts.all,
-      icon: Users,
-      accent: "text-indigo-400 bg-indigo-500/10",
-    },
-    {
-      key: "learner",
-      label: "Enrolled Students",
-      count: roleCounts.learner,
-      icon: GraduationCap,
-      accent: "text-emerald-400 bg-emerald-500/10",
-    },
-    {
-      key: "admin",
-      label: "College Admins",
-      count: roleCounts.admin,
-      icon: Building2,
-      accent: "text-blue-400 bg-blue-500/10",
-    },
-    {
-      key: "trainer",
-      label: "Faculty / Trainers",
-      count: roleCounts.trainer,
-      icon: UserCog,
-      accent: "text-cyan-400 bg-cyan-500/10",
-    },
+  const roleTabs = [
+    { key: "all", label: "All Accounts", count: roleCounts.all, icon: Users },
+    { key: "learner", label: "Students", count: roleCounts.learner, icon: GraduationCap },
+    { key: "admin", label: "College Admins", count: roleCounts.admin, icon: Building2 },
+    { key: "trainer", label: "Trainers", count: roleCounts.trainer, icon: UserCog },
   ];
 
   return (
     <div className="space-y-5">
-      {/* Header Bar */}
+      {/* Top Executive Header */}
       <div className={`rounded-2xl border p-5 flex flex-wrap items-center justify-between gap-4 ${cardClass}`}>
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">
-            Platform Users & Student Directory
+          <h1 className="text-xl font-bold tracking-tight">
+            Global Identity &amp; Access Directory
           </h1>
           <p className={`text-xs mt-1 ${mutedText}`}>
-            Browse students by batch, inspect full profiles on the right, or bulk-onboard new classes
+            Centralized user governance across tenants — filter by role, bulk-manage access, or click any row to inspect
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             onClick={() => setShowUploadModal(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium shadow-sm transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
           >
             <Upload className="h-3.5 w-3.5" />
-            Upload Students
+            Bulk Upload Students
           </button>
           <button
             onClick={() => setShowCreateModal(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium shadow-sm transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
           >
             <UserPlus className="h-3.5 w-3.5" />
-            Create Admin / User
+            Provision User
           </button>
           <button
             onClick={handleExportCsv}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-medium transition ${
-              dark
-                ? "border-slate-700 bg-[#080C18] hover:bg-slate-800 text-slate-200"
-                : "border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700"
-            }`}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer ${subSurface}`}
           >
             <Download className="h-3.5 w-3.5" />
             Export CSV
           </button>
           <button
             onClick={() => fetchDirectoryData(true)}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-medium transition ${
-              dark
-                ? "border-slate-700 bg-[#080C18] hover:bg-slate-800 text-slate-200"
-                : "border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700"
-            }`}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer ${subSurface}`}
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            Refresh
+            Sync
           </button>
         </div>
       </div>
@@ -561,115 +581,188 @@ export default function UsersAndLogsView({
           <button
             type="button"
             onClick={() => fetchDirectoryData(true)}
-            className="px-3 py-1 rounded-lg bg-rose-600 text-white font-medium"
+            className="px-3 py-1 rounded-lg bg-rose-600 text-white font-semibold"
           >
             Retry
           </button>
         </div>
       )}
 
-      {/* 4 Clean Role Filter Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        {summaryCards.map((item) => {
-          const Icon = item.icon;
-          const active = roleFilter === item.key;
-          return (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => setRoleFilter(item.key)}
-              className={`rounded-2xl border p-4 text-left transition flex items-center justify-between ${
-                active
-                  ? "bg-indigo-600/15 border-indigo-500 ring-1 ring-indigo-500/40"
-                  : `${cardClass} hover:border-slate-700`
-              }`}
-            >
-              <div>
-                <p className={`text-xs font-medium ${active ? "text-indigo-300" : mutedText}`}>
-                  {item.label}
-                </p>
-                <p className="text-2xl font-bold mt-1">{item.count}</p>
-              </div>
-              <div className={`p-2.5 rounded-xl ${item.accent}`}>
-                <Icon className="h-5 w-5" />
-              </div>
-            </button>
-          );
-        })}
-      </div>
+      {/* Segmented Role Tabs + Search & Filter Toolbar */}
+      <div className={`rounded-2xl border p-4 space-y-3.5 ${cardClass}`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* Role Segmented Tabs */}
+          <div className={`inline-flex flex-wrap p-1 rounded-xl border ${subSurface}`}>
+            {roleTabs.map((tab) => {
+              const Icon = tab.icon;
+              const active = roleFilter === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setRoleFilter(tab.key)}
+                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    active
+                      ? "bg-indigo-600 text-white shadow-xs"
+                      : `${mutedText} hover:text-slate-200`
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{tab.label}</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-md text-[10px] font-bold ${
+                      active
+                        ? "bg-white/20 text-white"
+                        : dark
+                        ? "bg-slate-800 text-slate-300"
+                        : "bg-slate-200 text-slate-700"
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
 
-      {/* 2-Column Split Workspace */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* LEFT COLUMN (7/12): Search + Compact Paginated List */}
-        <div className="xl:col-span-7 space-y-4">
-          <div className={`rounded-2xl border p-3.5 flex flex-wrap items-center gap-2.5 ${cardClass}`}>
-            <div className="relative flex-1 min-w-[200px]">
-              <Search className={`h-4 w-4 absolute left-3 top-2.5 ${mutedText}`} />
+          {/* Search + Dropdowns */}
+          <div className="flex flex-wrap items-center gap-2 flex-1 justify-end min-w-[280px]">
+            <div className="relative flex-1 max-w-xs min-w-[200px]">
+              <Search className={`h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${mutedText}`} />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search name, roll no, email..."
-                className={`w-full pl-9 pr-3 py-2 rounded-xl border text-xs outline-none transition ${
-                  dark
-                    ? "bg-[#080C18] border-slate-800 focus:border-indigo-500 text-slate-100"
-                    : "bg-slate-50 border-slate-300 focus:border-indigo-500 text-slate-900"
-                }`}
+                className={`w-full pl-8 pr-3 py-2 rounded-xl border text-xs outline-none ${subSurface}`}
               />
             </div>
 
-            <select
-              value={collegeFilter}
-              onChange={(e) => setCollegeFilter(e.target.value)}
-              className={`px-3 py-2 rounded-xl border text-xs outline-none ${
-                dark
-                  ? "bg-[#080C18] border-slate-800 text-slate-200"
-                  : "bg-slate-50 border-slate-300 text-slate-800"
-              }`}
-            >
-              <option value="all">All Colleges</option>
-              {colleges.map((c) => (
-                <option key={c.college_id} value={c.college_id}>
-                  {c.college_name}
-                </option>
-              ))}
-            </select>
+            <div className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs ${subSurface}`}>
+              <SlidersHorizontal className={`h-3.5 w-3.5 ${mutedText}`} />
+              <select
+                value={collegeFilter}
+                onChange={(e) => setCollegeFilter(e.target.value)}
+                className="bg-transparent outline-none cursor-pointer"
+              >
+                <option value="all">All Institutions</option>
+                {colleges.map((c) => (
+                  <option key={c.college_id} value={c.college_id}>
+                    {c.college_name}
+                  </option>
+                ))}
+              </select>
+            </div>
 
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className={`px-3 py-2 rounded-xl border text-xs outline-none ${
-                dark
-                  ? "bg-[#080C18] border-slate-800 text-slate-200"
-                  : "bg-slate-50 border-slate-300 text-slate-800"
-              }`}
+              className={`px-3 py-2 rounded-xl border text-xs outline-none cursor-pointer ${subSurface}`}
             >
-              <option value="all">All Status</option>
+              <option value="all">Status: All</option>
               <option value="active">Active</option>
               <option value="suspended">Suspended</option>
             </select>
 
-            <select
-              value={pageSize}
-              onChange={(e) => setPageSize(Number(e.target.value))}
-              className={`px-2.5 py-2 rounded-xl border text-xs outline-none ${
-                dark
-                  ? "bg-[#080C18] border-slate-800 text-slate-200"
-                  : "bg-slate-50 border-slate-300 text-slate-800"
-              }`}
-            >
-              <option value={8}>8 / page</option>
-              <option value={15}>15 / page</option>
-              <option value={30}>30 / page</option>
-            </select>
+            <div className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border text-xs ${subSurface}`}>
+              <ArrowUpDown className={`h-3.5 w-3.5 ${mutedText}`} />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                className="bg-transparent outline-none cursor-pointer"
+              >
+                <option value="roll_asc">Roll No.</option>
+                <option value="name_asc">Name A–Z</option>
+                <option value="newest">Newest</option>
+              </select>
+            </div>
           </div>
+        </div>
 
-          <div className={`rounded-2xl border overflow-hidden ${cardClass}`}>
-            <div className={`divide-y ${dividerClass}`}>
+        {/* Floating Bulk Action Strip */}
+        {checkedIds.length > 0 && (
+          <div className="rounded-xl border border-indigo-500/40 bg-indigo-600/15 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 font-semibold text-indigo-300">
+              <CheckSquare className="h-4 w-4" />
+              <span>{checkedIds.length} accounts selected</span>
+              <button
+                type="button"
+                onClick={() => setCheckedIds([])}
+                className="underline text-[11px] ml-2 cursor-pointer"
+              >
+                Clear
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-semibold cursor-pointer"
+              >
+                Export Selected
+              </button>
+              <button
+                type="button"
+                disabled={bulkProcessing}
+                onClick={() => handleBulkStatus(true)}
+                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer"
+              >
+                Activate Selected
+              </button>
+              <button
+                type="button"
+                disabled={bulkProcessing}
+                onClick={() => handleBulkStatus(false)}
+                className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold cursor-pointer"
+              >
+                Suspend Selected
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Full-Width Enterprise Data Table */}
+      <div className={`rounded-2xl border overflow-hidden ${cardClass}`}>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr
+                className={`border-b text-[11px] font-bold uppercase tracking-wider ${
+                  dark
+                    ? "bg-[#080C18]/90 border-slate-800 text-slate-400"
+                    : "bg-slate-50 border-slate-200 text-slate-500"
+                }`}
+              >
+                <th className="py-3.5 pl-4 pr-2 w-10">
+                  <button
+                    type="button"
+                    onClick={toggleSelectAllOnPage}
+                    className="text-slate-400 hover:text-indigo-400 cursor-pointer"
+                  >
+                    {allPageChecked ? (
+                      <CheckSquare className="h-4 w-4 text-indigo-400" />
+                    ) : (
+                      <Square className="h-4 w-4" />
+                    )}
+                  </button>
+                </th>
+                <th className="py-3.5 px-3">User &amp; Identity</th>
+                <th className="py-3.5 px-3">Role</th>
+                <th className="py-3.5 px-3">Institution &amp; Batch</th>
+                <th className="py-3.5 px-3">Roll Number</th>
+                <th className="py-3.5 px-3">Status</th>
+                <th className="py-3.5 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className={`divide-y ${dividerClass}`}>
               {paginatedUsers.length === 0 ? (
-                <div className={`py-12 text-center text-xs ${mutedText}`}>
-                  No users match your search or filters.
-                </div>
+                <tr>
+                  <td colSpan={7} className={`py-14 text-center ${mutedText}`}>
+                    No accounts match your current filters.
+                  </td>
+                </tr>
               ) : (
                 paginatedUsers.map((u) => {
                   const meta = extractStudentMeta(u);
@@ -680,65 +773,74 @@ export default function UsersAndLogsView({
                   };
                   const collegeLabel =
                     u.college_name ||
-                    (u.college_id ? collegeMap[u.college_id] || `College #${u.college_id}` : "Platform Global");
-                  const isSelected = activeProfile?.id === u.id;
+                    (u.college_id
+                      ? collegeMap[u.college_id] || `College #${u.college_id}`
+                      : "Platform Global");
+                  const isChecked = checkedIds.includes(u.id);
 
                   return (
-                    <div
+                    <tr
                       key={u.id}
-                      onClick={() => setSelectedUserId(u.id)}
-                      className={`p-4 cursor-pointer transition flex items-center justify-between gap-3 ${
-                        isSelected
-                          ? dark
-                            ? "bg-indigo-600/15 border-l-4 border-l-indigo-500"
-                            : "bg-indigo-50 border-l-4 border-l-indigo-600"
-                          : dark
-                          ? "hover:bg-slate-800/40"
-                          : "hover:bg-slate-50"
+                      onClick={() => setDrawerUserId(u.id)}
+                      className={`cursor-pointer transition ${
+                        dark ? "hover:bg-slate-800/45" : "hover:bg-slate-50"
                       }`}
                     >
-                      <div className="flex items-center gap-3.5 min-w-0">
-                        <div
-                          className={`h-10 w-10 rounded-xl bg-gradient-to-br ${roleInfo.avatar} text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs`}
+                      <td className="py-3.5 pl-4 pr-2" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={(e) => toggleRowCheck(u.id, e)}
+                          className="text-slate-400 hover:text-indigo-400 cursor-pointer"
                         >
-                          {getInitials(u.name)}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <p className="font-semibold text-[13px] truncate">{u.name}</p>
-                            <span
-                              className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold uppercase ${roleInfo.badge}`}
-                            >
-                              {roleInfo.label}
-                            </span>
-                          </div>
-                          <p className={`text-xs truncate mt-0.5 ${mutedText}`}>{u.email}</p>
-                          <div className="flex flex-wrap items-center gap-2 mt-1.5 text-[11px]">
-                            <span className={`font-medium ${mutedText}`}>{collegeLabel}</span>
-                            {meta.course && (
-                              <span className="px-2 py-0.5 rounded-md bg-indigo-500/10 text-indigo-400 font-medium">
-                                {meta.course} {meta.batch ? `· ${meta.batch}` : ""}
-                              </span>
-                            )}
-                            {meta.rollNo && (
-                              <span
-                                className={`font-mono px-2 py-0.5 rounded-md border ${
-                                  dark
-                                    ? "bg-[#080C18] border-slate-700 text-slate-300"
-                                    : "bg-slate-100 border-slate-300 text-slate-700"
-                                }`}
-                              >
-                                {meta.rollNo}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
+                          {isChecked ? (
+                            <CheckSquare className="h-4 w-4 text-indigo-400" />
+                          ) : (
+                            <Square className="h-4 w-4" />
+                          )}
+                        </button>
+                      </td>
 
-                      <div className="flex flex-col items-end gap-2 shrink-0">
+                      <td className="py-3.5 px-3">
+                        <div className="flex items-center gap-3">
+                          <div
+                            className={`h-9 w-9 rounded-xl bg-gradient-to-br ${roleInfo.avatar} text-white font-bold text-xs flex items-center justify-center shrink-0`}
+                          >
+                            {getInitials(u.name)}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-bold text-[13px] truncate">{u.name}</p>
+                            <p className={`text-[11px] truncate ${mutedText}`}>{u.email}</p>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-3">
                         <span
-                          className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${
-                            u.is_active ? "text-emerald-400" : "text-rose-400"
+                          className={`px-2.5 py-0.5 rounded-md border text-[10px] font-bold uppercase ${roleInfo.badge}`}
+                        >
+                          {roleInfo.label}
+                        </span>
+                      </td>
+
+                      <td className="py-3.5 px-3">
+                        <p className="font-semibold">{collegeLabel}</p>
+                        {meta.course && (
+                          <p className={`text-[11px] ${mutedText}`}>
+                            {meta.course} {meta.batch ? `· ${meta.batch}` : ""}
+                          </p>
+                        )}
+                      </td>
+
+                      <td className="py-3.5 px-3 font-mono text-[11px]">
+                        {meta.rollNo || "—"}
+                      </td>
+
+                      <td className="py-3.5 px-3">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                            u.is_active
+                              ? "bg-emerald-500/15 text-emerald-400"
+                              : "bg-rose-500/15 text-rose-400"
                           }`}
                         >
                           <span
@@ -748,152 +850,204 @@ export default function UsersAndLogsView({
                           />
                           {u.is_active ? "Active" : "Suspended"}
                         </span>
-                        <span className="text-[11px] text-indigo-400 font-medium">
-                          {isSelected ? "Viewing Profile →" : "View Profile"}
-                        </span>
-                      </div>
-                    </div>
+                      </td>
+
+                      <td
+                        className="py-3.5 px-4 text-right"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setDrawerUserId(u.id)}
+                            className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer ${subSurface}`}
+                          >
+                            <Eye className="h-3.5 w-3.5 text-indigo-400" />
+                            Inspect
+                          </button>
+
+                          {u.role !== "super_admin" && (
+                            <button
+                              type="button"
+                              disabled={togglingId === u.id}
+                              onClick={() => handleToggleStatus(u)}
+                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                                u.is_active
+                                  ? "bg-rose-500/15 text-rose-400 hover:bg-rose-500/25"
+                                  : "bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25"
+                              }`}
+                            >
+                              {u.is_active ? "Suspend" : "Activate"}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
                   );
                 })
               )}
-            </div>
+            </tbody>
+          </table>
+        </div>
 
-            <div
-              className={`px-4 py-3 border-t flex items-center justify-between gap-3 text-xs ${
-                dark ? "border-slate-800 bg-[#080C18]/60" : "border-slate-200 bg-slate-50"
-              }`}
+        {/* Pagination Footer */}
+        <div
+          className={`px-4 py-3 border-t flex flex-wrap items-center justify-between gap-3 text-xs ${
+            dark ? "border-slate-800 bg-[#080C18]/70" : "border-slate-200 bg-slate-50"
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            <span className={mutedText}>
+              Showing{" "}
+              <strong className={dark ? "text-slate-200" : "text-slate-800"}>
+                {filteredUsers.length === 0 ? 0 : (page - 1) * pageSize + 1}
+              </strong>
+              –
+              <strong className={dark ? "text-slate-200" : "text-slate-800"}>
+                {Math.min(page * pageSize, filteredUsers.length)}
+              </strong>{" "}
+              of{" "}
+              <strong className={dark ? "text-slate-200" : "text-slate-800"}>
+                {filteredUsers.length}
+              </strong>
+            </span>
+
+            <select
+              value={pageSize}
+              onChange={(e) => setPageSize(Number(e.target.value))}
+              className={`px-2 py-1 rounded-lg border text-[11px] outline-none ${subSurface}`}
             >
-              <span className={mutedText}>
-                Showing{" "}
-                <strong className={dark ? "text-slate-200" : "text-slate-800"}>
-                  {filteredUsers.length === 0 ? 0 : (page - 1) * pageSize + 1}
-                </strong>
-                –
-                <strong className={dark ? "text-slate-200" : "text-slate-800"}>
-                  {Math.min(page * pageSize, filteredUsers.length)}
-                </strong>{" "}
-                of{" "}
-                <strong className={dark ? "text-slate-200" : "text-slate-800"}>
-                  {filteredUsers.length}
-                </strong>
-              </span>
+              <option value={12}>12 rows</option>
+              <option value={25}>25 rows</option>
+              <option value={50}>50 rows</option>
+            </select>
+          </div>
 
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className={`p-1.5 rounded-lg border disabled:opacity-40 ${
-                    dark ? "border-slate-700 hover:bg-slate-800" : "border-slate-300 hover:bg-white"
-                  }`}
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </button>
-                <span className="px-2 font-medium">
-                  {page} / {totalPages}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className={`p-1.5 rounded-lg border disabled:opacity-40 cursor-pointer ${subSurface}`}
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <span className="px-2 font-semibold">
+              Page {page} of {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className={`p-1.5 rounded-lg border disabled:opacity-40 cursor-pointer ${subSurface}`}
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* SLIDE-OVER PROFILE & SECURITY DRAWER */}
+      {activeDrawerUser && (() => {
+        const meta = extractStudentMeta(activeDrawerUser);
+        const roleInfo = ROLE_META[activeDrawerUser.role] || {
+          label: activeDrawerUser.role,
+          badge: "bg-slate-500/15 text-slate-300 border-slate-500/30",
+          avatar: "from-indigo-500 to-purple-600",
+        };
+        const collegeName =
+          activeDrawerUser.college_name ||
+          (activeDrawerUser.college_id
+            ? collegeMap[activeDrawerUser.college_id] || `College #${activeDrawerUser.college_id}`
+            : "Platform Global");
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex justify-end"
+            onClick={() => setDrawerUserId(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={`w-full max-w-md h-full border-l p-6 overflow-y-auto space-y-5 shadow-2xl ${cardClass}`}
+            >
+              <div className="flex items-center justify-between border-b border-slate-800/80 pb-3.5">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-indigo-400">
+                  <Sparkles className="h-4 w-4" />
+                  Identity Inspector · #{activeDrawerUser.id}
                 </span>
                 <button
                   type="button"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className={`p-1.5 rounded-lg border disabled:opacity-40 ${
-                    dark ? "border-slate-700 hover:bg-slate-800" : "border-slate-300 hover:bg-white"
-                  }`}
+                  onClick={() => setDrawerUserId(null)}
+                  className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 cursor-pointer"
                 >
-                  <ChevronRight className="h-4 w-4" />
+                  <X className="h-4 w-4" />
                 </button>
               </div>
-            </div>
-          </div>
-        </div>
 
-        {/* RIGHT COLUMN (5/12): STICKY USER PROFILE INSPECTOR CARD */}
-        <div className={`xl:col-span-5 xl:sticky xl:top-4 rounded-2xl border p-5 space-y-5 ${cardClass}`}>
-          {!activeProfile ? (
-            <div className={`py-16 text-center text-xs ${mutedText}`}>
-              Select any student or admin from the list to view their profile.
-            </div>
-          ) : (() => {
-            const meta = extractStudentMeta(activeProfile);
-            const roleInfo = ROLE_META[activeProfile.role] || {
-              label: activeProfile.role,
-              badge: "bg-slate-500/15 text-slate-300 border-slate-500/30",
-              avatar: "from-indigo-500 to-purple-600",
-            };
-            const collegeName =
-              activeProfile.college_name ||
-              (activeProfile.college_id
-                ? collegeMap[activeProfile.college_id] || `College #${activeProfile.college_id}`
-                : "Platform Global");
-
-            return (
-              <>
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-indigo-400">
-                    <Sparkles className="h-3.5 w-3.5" />
-                    User Profile Card
-                  </span>
-                  <span className={`text-[11px] font-mono ${mutedText}`}>
-                    DB ID #{activeProfile.id}
-                  </span>
-                </div>
-
-                {/* Profile Header */}
+              <div className={`rounded-2xl border p-4 flex items-center gap-4 ${subSurface}`}>
                 <div
-                  className={`rounded-2xl border p-4 flex items-center gap-4 ${
-                    dark ? "bg-[#080C18]/90 border-slate-800" : "bg-slate-50 border-slate-200"
-                  }`}
+                  className={`h-16 w-16 rounded-2xl bg-gradient-to-br ${roleInfo.avatar} text-white font-bold text-xl flex items-center justify-center shrink-0`}
                 >
-                  <div
-                    className={`h-16 w-16 rounded-2xl bg-gradient-to-br ${roleInfo.avatar} text-white font-bold text-xl flex items-center justify-center shrink-0 shadow-md`}
-                  >
-                    {getInitials(activeProfile.name)}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <h2 className="text-base font-bold truncate">{activeProfile.name}</h2>
-                    <p className={`text-xs truncate mt-0.5 ${mutedText}`}>{activeProfile.email}</p>
-                    <div className="flex flex-wrap items-center gap-2 mt-2">
-                      <span
-                        className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold uppercase ${roleInfo.badge}`}
-                      >
-                        {roleInfo.label}
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-semibold ${
-                          activeProfile.is_active
-                            ? "bg-emerald-500/15 text-emerald-400"
-                            : "bg-rose-500/15 text-rose-400"
-                        }`}
-                      >
-                        {activeProfile.is_active ? "Active Account" : "Suspended"}
-                      </span>
-                    </div>
-                  </div>
+                  {getInitials(activeDrawerUser.name)}
                 </div>
-
-                {/* Detailed Profile Fields */}
-                <div
-                  className={`rounded-2xl border divide-y text-xs ${
-                    dark
-                      ? "bg-[#080C18]/60 border-slate-800 divide-slate-800/80"
-                      : "bg-white border-slate-200 divide-slate-200"
-                  }`}
-                >
-                  <div className="p-3.5 flex items-center justify-between gap-2">
-                    <span className={`flex items-center gap-2 ${mutedText}`}>
-                      <Mail className="h-3.5 w-3.5" /> Email Address
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-base font-bold truncate">{activeDrawerUser.name}</h2>
+                  <p className={`text-xs truncate mt-0.5 ${mutedText}`}>{activeDrawerUser.email}</p>
+                  <div className="flex flex-wrap items-center gap-2 mt-2">
+                    <span
+                      className={`px-2 py-0.5 rounded-md border text-[10px] font-bold uppercase ${roleInfo.badge}`}
+                    >
+                      {roleInfo.label}
                     </span>
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="font-medium truncate max-w-[200px]">
-                        {activeProfile.email}
-                      </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                        activeDrawerUser.is_active
+                          ? "bg-emerald-500/15 text-emerald-400"
+                          : "bg-rose-500/15 text-rose-400"
+                      }`}
+                    >
+                      {activeDrawerUser.is_active ? "Active" : "Suspended"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className={`rounded-2xl border divide-y text-xs ${subSurface} ${dividerClass}`}>
+                <div className="p-3.5 flex items-center justify-between gap-2">
+                  <span className={`flex items-center gap-2 ${mutedText}`}>
+                    <Mail className="h-3.5 w-3.5" /> Email
+                  </span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-medium truncate max-w-[200px]">
+                      {activeDrawerUser.email}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(activeDrawerUser.email)}
+                      className={`p-1 rounded hover:bg-slate-700/40 ${mutedText}`}
+                    >
+                      {copiedText === activeDrawerUser.email ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-400" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {meta.rollNo && (
+                  <div className="p-3.5 flex items-center justify-between">
+                    <span className={`flex items-center gap-2 ${mutedText}`}>
+                      <Hash className="h-3.5 w-3.5" /> Roll No.
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono font-bold">{meta.rollNo}</span>
                       <button
                         type="button"
-                        onClick={() => handleCopy(activeProfile.email)}
+                        onClick={() => handleCopy(meta.rollNo)}
                         className={`p-1 rounded hover:bg-slate-700/40 ${mutedText}`}
-                        title="Copy email"
                       >
-                        {copiedText === activeProfile.email ? (
+                        {copiedText === meta.rollNo ? (
                           <Check className="h-3.5 w-3.5 text-emerald-400" />
                         ) : (
                           <Copy className="h-3.5 w-3.5" />
@@ -901,138 +1055,101 @@ export default function UsersAndLogsView({
                       </button>
                     </div>
                   </div>
-
-                  {meta.rollNo && (
-                    <div className="p-3.5 flex items-center justify-between">
-                      <span className={`flex items-center gap-2 ${mutedText}`}>
-                        <Hash className="h-3.5 w-3.5" /> University Roll No.
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-mono font-semibold">{meta.rollNo}</span>
-                        <button
-                          type="button"
-                          onClick={() => handleCopy(meta.rollNo)}
-                          className={`p-1 rounded hover:bg-slate-700/40 ${mutedText}`}
-                          title="Copy roll number"
-                        >
-                          {copiedText === meta.rollNo ? (
-                            <Check className="h-3.5 w-3.5 text-emerald-400" />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="p-3.5 flex items-center justify-between">
-                    <span className={`flex items-center gap-2 ${mutedText}`}>
-                      <Building2 className="h-3.5 w-3.5" /> Institution
-                    </span>
-                    <span className="font-semibold">{collegeName}</span>
-                  </div>
-
-                  {meta.course && (
-                    <div className="p-3.5 flex items-center justify-between">
-                      <span className={`flex items-center gap-2 ${mutedText}`}>
-                        <GraduationCap className="h-3.5 w-3.5" /> Course / Program
-                      </span>
-                      <span className="font-medium">{meta.course}</span>
-                    </div>
-                  )}
-
-                  {meta.batch && (
-                    <div className="p-3.5 flex items-center justify-between">
-                      <span className={`flex items-center gap-2 ${mutedText}`}>
-                        <Calendar className="h-3.5 w-3.5" /> Academic Batch
-                      </span>
-                      <span className="font-medium">{meta.batch}</span>
-                    </div>
-                  )}
-
-                  <div className="p-3.5 flex items-center justify-between">
-                    <span className={`flex items-center gap-2 ${mutedText}`}>
-                      <Shield className="h-3.5 w-3.5" /> Auth Sync
-                    </span>
-                    <span className="font-medium">
-                      {activeProfile.firebase_uid ? "Firebase + Neon DB" : "Neon PostgreSQL"}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Account Activity Preview */}
-                <div className="space-y-2">
-                  <h4 className="text-xs font-semibold flex items-center gap-1.5">
-                    <Activity className="h-3.5 w-3.5 text-indigo-400" />
-                    Recent Account Activity
-                  </h4>
-                  {activeProfileLogs.length === 0 ? (
-                    <p
-                      className={`text-xs rounded-xl border p-3 ${
-                        dark
-                          ? "bg-[#080C18]/60 border-slate-800 text-slate-400"
-                          : "bg-slate-50 border-slate-200 text-slate-500"
-                      }`}
-                    >
-                      No recent login or security events logged for this user.
-                    </p>
-                  ) : (
-                    <div
-                      className={`rounded-xl border divide-y text-xs ${
-                        dark
-                          ? "bg-[#080C18]/60 border-slate-800 divide-slate-800"
-                          : "bg-slate-50 border-slate-200 divide-slate-200"
-                      }`}
-                    >
-                      {activeProfileLogs.map((ev) => (
-                        <div key={ev.id} className="p-2.5 flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            {ev.status === "success" ? (
-                              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                            ) : (
-                              <XCircle className="h-3.5 w-3.5 text-rose-400 shrink-0" />
-                            )}
-                            <span className="truncate font-medium">{ev.action}</span>
-                          </div>
-                          <span className={`text-[10px] shrink-0 ${mutedText}`}>
-                            {ev.created_at ? new Date(ev.created_at).toLocaleDateString() : ""}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Access Control Button */}
-                {activeProfile.role !== "super_admin" && (
-                  <button
-                    type="button"
-                    disabled={togglingId === activeProfile.id}
-                    onClick={() => handleToggleStatus(activeProfile)}
-                    className={`w-full py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition ${
-                      activeProfile.is_active
-                        ? "bg-rose-600 hover:bg-rose-500 text-white"
-                        : "bg-emerald-600 hover:bg-emerald-500 text-white"
-                    }`}
-                  >
-                    {activeProfile.is_active ? (
-                      <>
-                        <UserX className="h-4 w-4" />
-                        Suspend User Access
-                      </>
-                    ) : (
-                      <>
-                        <UserCheck className="h-4 w-4" />
-                        Activate User Access
-                      </>
-                    )}
-                  </button>
                 )}
-              </>
-            );
-          })()}
-        </div>
-      </div>
+
+                <div className="p-3.5 flex items-center justify-between">
+                  <span className={`flex items-center gap-2 ${mutedText}`}>
+                    <Building2 className="h-3.5 w-3.5" /> Institution
+                  </span>
+                  <span className="font-semibold">{collegeName}</span>
+                </div>
+
+                {meta.course && (
+                  <div className="p-3.5 flex items-center justify-between">
+                    <span className={`flex items-center gap-2 ${mutedText}`}>
+                      <GraduationCap className="h-3.5 w-3.5" /> Program
+                    </span>
+                    <span className="font-medium">{meta.course}</span>
+                  </div>
+                )}
+
+                {meta.batch && (
+                  <div className="p-3.5 flex items-center justify-between">
+                    <span className={`flex items-center gap-2 ${mutedText}`}>
+                      <Calendar className="h-3.5 w-3.5" /> Academic Batch
+                    </span>
+                    <span className="font-medium">{meta.batch}</span>
+                  </div>
+                )}
+
+                <div className="p-3.5 flex items-center justify-between">
+                  <span className={`flex items-center gap-2 ${mutedText}`}>
+                    <Shield className="h-3.5 w-3.5" /> Auth Provider
+                  </span>
+                  <span className="font-medium">
+                    {activeDrawerUser.firebase_uid ? "Firebase + Neon DB" : "Neon PostgreSQL"}
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <h4 className="text-xs font-bold flex items-center gap-1.5">
+                  <Activity className="h-3.5 w-3.5 text-indigo-400" />
+                  Recent Security Events
+                </h4>
+                {activeProfileLogs.length === 0 ? (
+                  <p className={`text-xs rounded-xl border p-3 ${subSurface} ${mutedText}`}>
+                    No recent login or security events logged for this account.
+                  </p>
+                ) : (
+                  <div className={`rounded-xl border divide-y text-xs ${subSurface} ${dividerClass}`}>
+                    {activeProfileLogs.map((ev) => (
+                      <div key={ev.id} className="p-2.5 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {ev.status === "success" ? (
+                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                          ) : (
+                            <XCircle className="h-3.5 w-3.5 text-rose-400 shrink-0" />
+                          )}
+                          <span className="truncate font-medium">{ev.action}</span>
+                        </div>
+                        <span className={`text-[10px] shrink-0 ${mutedText}`}>
+                          {ev.created_at ? new Date(ev.created_at).toLocaleDateString() : ""}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {activeDrawerUser.role !== "super_admin" && (
+                <button
+                  type="button"
+                  disabled={togglingId === activeDrawerUser.id}
+                  onClick={() => handleToggleStatus(activeDrawerUser)}
+                  className={`w-full py-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer ${
+                    activeDrawerUser.is_active
+                      ? "bg-rose-600 hover:bg-rose-500 text-white"
+                      : "bg-emerald-600 hover:bg-emerald-500 text-white"
+                  }`}
+                >
+                  {activeDrawerUser.is_active ? (
+                    <>
+                      <UserX className="h-4 w-4" />
+                      Suspend Account Access
+                    </>
+                  ) : (
+                    <>
+                      <UserCheck className="h-4 w-4" />
+                      Activate Account Access
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* BULK UPLOAD STUDENTS MODAL */}
       {showUploadModal && (
@@ -1041,9 +1158,7 @@ export default function UsersAndLogsView({
           dark={dark}
           isModal={true}
           onClose={() => setShowUploadModal(false)}
-          onSuccess={() => {
-            fetchDirectoryData(true);
-          }}
+          onSuccess={() => fetchDirectoryData(true)}
         />
       )}
 
@@ -1056,14 +1171,10 @@ export default function UsersAndLogsView({
           <form
             onSubmit={handleCreateUser}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-md rounded-2xl border p-5 space-y-4 ${
-              dark
-                ? "bg-[#0E1426] border-slate-700 text-slate-100"
-                : "bg-white border-slate-200 text-slate-900"
-            }`}
+            className={`w-full max-w-md rounded-2xl border p-5 space-y-4 ${cardClass}`}
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold">Create College Admin / User</h3>
+              <h3 className="text-sm font-bold">Provision College Admin / User</h3>
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
@@ -1088,11 +1199,7 @@ export default function UsersAndLogsView({
                   value={createForm.name}
                   onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })}
                   placeholder="e.g. Dr. R.K. Sharma"
-                  className={`w-full px-3 py-2 rounded-xl border outline-none ${
-                    dark
-                      ? "bg-[#080C18] border-slate-700 text-slate-100"
-                      : "bg-slate-50 border-slate-300 text-slate-900"
-                  }`}
+                  className={`w-full px-3 py-2 rounded-xl border outline-none ${subSurface}`}
                 />
               </div>
 
@@ -1104,11 +1211,7 @@ export default function UsersAndLogsView({
                   value={createForm.email}
                   onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })}
                   placeholder="admin@college.edu.in"
-                  className={`w-full px-3 py-2 rounded-xl border outline-none ${
-                    dark
-                      ? "bg-[#080C18] border-slate-700 text-slate-100"
-                      : "bg-slate-50 border-slate-300 text-slate-900"
-                  }`}
+                  className={`w-full px-3 py-2 rounded-xl border outline-none ${subSurface}`}
                 />
               </div>
 
@@ -1118,11 +1221,7 @@ export default function UsersAndLogsView({
                   <select
                     value={createForm.role}
                     onChange={(e) => setCreateForm({ ...createForm, role: e.target.value })}
-                    className={`w-full px-3 py-2 rounded-xl border outline-none ${
-                      dark
-                        ? "bg-[#080C18] border-slate-700 text-slate-100"
-                        : "bg-slate-50 border-slate-300 text-slate-900"
-                    }`}
+                    className={`w-full px-3 py-2 rounded-xl border outline-none ${subSurface}`}
                   >
                     <option value="admin">College Admin</option>
                     <option value="trainer">Trainer</option>
@@ -1135,11 +1234,7 @@ export default function UsersAndLogsView({
                   <select
                     value={createForm.college_id}
                     onChange={(e) => setCreateForm({ ...createForm, college_id: e.target.value })}
-                    className={`w-full px-3 py-2 rounded-xl border outline-none ${
-                      dark
-                        ? "bg-[#080C18] border-slate-700 text-slate-100"
-                        : "bg-slate-50 border-slate-300 text-slate-900"
-                    }`}
+                    className={`w-full px-3 py-2 rounded-xl border outline-none ${subSurface}`}
                   >
                     <option value="">Select College...</option>
                     {colleges.map((c) => (
@@ -1156,20 +1251,16 @@ export default function UsersAndLogsView({
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
-                className={`px-3.5 py-2 rounded-xl border text-xs font-medium ${
-                  dark
-                    ? "border-slate-700 text-slate-300 hover:bg-slate-800"
-                    : "border-slate-300 text-slate-700"
-                }`}
+                className={`px-3.5 py-2 rounded-xl border text-xs font-medium ${subSurface}`}
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={creating}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
               >
-                {creating ? "Creating..." : "Create Account"}
+                {creating ? "Provisioning..." : "Create Account"}
               </button>
             </div>
           </form>
