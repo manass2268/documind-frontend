@@ -53,23 +53,65 @@ function getCookie(name) {
   return match ? decodeURIComponent(match[2]) : "";
 }
 
-async function directSuperAdminFetch(path, options = {}) {
-  const csrfToken =
+function collectAuthTokens() {
+  let sessionToken = "";
+  let csrfToken =
     getCookie("sa_csrf_token") ||
     getCookie("csrf_token") ||
-    localStorage.getItem("sa_csrf_token") ||
     "";
-  const bearerToken =
-    localStorage.getItem("sa_token") ||
-    localStorage.getItem("super_admin_token") ||
-    localStorage.getItem("token") ||
-    "";
+
+  const scanStorage = (store) => {
+    if (!store) return;
+    for (let i = 0; i < store.length; i += 1) {
+      const k = store.key(i) || "";
+      const v = store.getItem(k) || "";
+      if (!v) continue;
+
+      if (/csrf/i.test(k) && !csrfToken) {
+        csrfToken = v.replace(/^"|"$/g, "");
+      } else if (/(sa|super.?admin|session|auth|access).*token/i.test(k) && !sessionToken) {
+        sessionToken = v.replace(/^"|"$/g, "");
+      } else if (v.startsWith("{") && v.includes("token")) {
+        try {
+          const parsed = JSON.parse(v);
+          sessionToken =
+            sessionToken ||
+            parsed.session_token ||
+            parsed.sa_token ||
+            parsed.access_token ||
+            parsed.token ||
+            "";
+          csrfToken = csrfToken || parsed.csrf_token || "";
+        } catch {
+          // ignore non-JSON
+        }
+      }
+    }
+  };
+
+  try {
+    scanStorage(window.sessionStorage);
+    scanStorage(window.localStorage);
+  } catch {
+    // ignore storage access issues
+  }
+
+  return { sessionToken, csrfToken };
+}
+
+async function directSuperAdminFetch(path, options = {}) {
+  const { sessionToken, csrfToken } = collectAuthTokens();
 
   const headers = {
     "Content-Type": "application/json",
     ...(GATEWAY_KEY ? { "X-Admin-Gateway-Key": GATEWAY_KEY } : {}),
     ...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}),
-    ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
+    ...(sessionToken
+      ? {
+          Authorization: `Bearer ${sessionToken}`,
+          "X-Session-Token": sessionToken,
+        }
+      : {}),
     ...(options.headers || {}),
   };
 
@@ -402,7 +444,7 @@ export default function UsersAndLogsView({
     setCreateError("");
     setCreating(true);
     try {
-      await directSuperAdminFetch("/api/super-admin/users/create", {
+      await saRequest("/api/super-admin/users/create", {
         method: "POST",
         body: JSON.stringify({
           name: createForm.name.trim(),
