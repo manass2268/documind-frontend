@@ -53,27 +53,7 @@ function getCookie(name) {
   return match ? decodeURIComponent(match[2]) : "";
 }
 
-async function saRequest(path, options = {}) {
-  const method = (options.method || "GET").toUpperCase();
-  const bodyObj = options.body ? JSON.parse(options.body) : undefined;
-  const cleanSubPath = path.replace(/^\/api\/super-admin/, "");
-
-  const client = saApiModule.default || saApiModule;
-  try {
-    if (method === "GET" && typeof client.get === "function") return await client.get(cleanSubPath);
-    if (method === "POST" && typeof client.post === "function") return await client.post(cleanSubPath, bodyObj);
-    if (method === "PATCH" && typeof client.patch === "function") return await client.patch(cleanSubPath, bodyObj);
-    if (typeof client.saFetch === "function") return await client.saFetch(cleanSubPath, options);
-    if (typeof client.apiFetch === "function") return await client.apiFetch(cleanSubPath, options);
-    if (typeof client.request === "function") return await client.request(cleanSubPath, options);
-  } catch (clientErr) {
-    // If local server isn't running (Failed to fetch), retry against Render backend automatically
-    const msg = String(clientErr?.message || "");
-    if (!/failed to fetch|networkerror/i.test(msg) || API_BASE_URL === PROD_BACKEND_URL) {
-      throw clientErr;
-    }
-  }
-
+async function directSuperAdminFetch(path, options = {}) {
   const csrfToken =
     getCookie("sa_csrf_token") ||
     getCookie("csrf_token") ||
@@ -93,23 +73,58 @@ async function saRequest(path, options = {}) {
     ...(options.headers || {}),
   };
 
-  const fullPath = path.startsWith("/api/super-admin") ? path : `/api/super-admin${cleanSubPath}`;
-  const targetBase =
-    API_BASE_URL.includes("127.0.0.1") || API_BASE_URL.includes("localhost")
-      ? PROD_BACKEND_URL
-      : API_BASE_URL;
+  const fullPath = path.startsWith("/api/super-admin")
+    ? path
+    : `/api/super-admin${path.startsWith("/") ? path : `/${path}`}`;
 
-  const res = await fetch(`${targetBase}${fullPath}`, {
-    credentials: "include",
-    ...options,
-    headers,
-  });
+  const bases =
+    API_BASE_URL === PROD_BACKEND_URL
+      ? [PROD_BACKEND_URL]
+      : [API_BASE_URL, PROD_BACKEND_URL];
 
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data.detail || data.message || `Request failed (${res.status})`);
+  let lastError = null;
+  for (const base of bases) {
+    try {
+      const res = await fetch(`${base}${fullPath}`, {
+        credentials: "include",
+        ...options,
+        headers,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || data.message || `Server error (${res.status})`);
+      }
+      return data;
+    } catch (err) {
+      lastError = err;
+      if (!/failed to fetch|networkerror/i.test(String(err?.message || ""))) {
+        throw err;
+      }
+    }
   }
-  return data;
+  throw lastError || new Error("Unable to reach backend server. Please check Render service status.");
+}
+
+async function saRequest(path, options = {}) {
+  const method = (options.method || "GET").toUpperCase();
+  const bodyObj = options.body ? JSON.parse(options.body) : undefined;
+  const cleanSubPath = path.replace(/^\/api\/super-admin/, "");
+
+  const client = saApiModule.default || saApiModule;
+  try {
+    if (method === "GET" && typeof client.get === "function") return await client.get(cleanSubPath);
+    if (method === "POST" && typeof client.post === "function") return await client.post(cleanSubPath, bodyObj);
+    if (method === "PATCH" && typeof client.patch === "function") return await client.patch(cleanSubPath, bodyObj);
+    if (typeof client.saFetch === "function") return await client.saFetch(cleanSubPath, options);
+    if (typeof client.apiFetch === "function") return await client.apiFetch(cleanSubPath, options);
+    if (typeof client.request === "function") return await client.request(cleanSubPath, options);
+  } catch (err) {
+    if (!/failed to fetch|networkerror/i.test(String(err?.message || ""))) {
+      throw err;
+    }
+  }
+
+  return directSuperAdminFetch(path, options);
 }
 
 const ROLE_META = {
@@ -387,7 +402,7 @@ export default function UsersAndLogsView({
     setCreateError("");
     setCreating(true);
     try {
-      await saRequest("/api/super-admin/users/create", {
+      await directSuperAdminFetch("/api/super-admin/users/create", {
         method: "POST",
         body: JSON.stringify({
           name: createForm.name.trim(),
