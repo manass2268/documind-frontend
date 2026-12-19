@@ -230,6 +230,7 @@ export default function UsersAndLogsView({
   const [togglingId, setTogglingId] = useState(null);
   const [bulkProcessing, setBulkProcessing] = useState(false);
   const hasFetchedRef = useRef(false);
+  const loadingRef = useRef(false);
 
   // Filters, Sorting & Pagination
   const [search, setSearch] = useState("");
@@ -269,9 +270,13 @@ export default function UsersAndLogsView({
     if (Array.isArray(initialLogs) && initialLogs.length > 0) setLogs(initialLogs);
   }, [initialLogs]);
 
-  const fetchDirectoryData = async (forceParentRefresh = false) => {
-    setLoading(true);
-    setFetchError("");
+  const fetchDirectoryData = async (forceParentRefresh = false, silent = false) => {
+    if (loadingRef.current) return;
+    loadingRef.current = true;
+    if (!silent) {
+      setLoading(true);
+      setFetchError("");
+    }
     try {
       const [uRes, cRes, lRes] = await Promise.allSettled([
         saRequest("/api/super-admin/users"),
@@ -299,9 +304,12 @@ export default function UsersAndLogsView({
 
       if (forceParentRefresh && onRefresh) onRefresh();
     } catch (err) {
-      setFetchError(err?.message || "Failed to load directory.");
+      if (!silent) {
+        setFetchError(err?.message || "Failed to load directory.");
+      }
     } finally {
-      setLoading(false);
+      loadingRef.current = false;
+      if (!silent) setLoading(false);
     }
   };
 
@@ -309,8 +317,29 @@ export default function UsersAndLogsView({
     if (hasFetchedRef.current) return;
     hasFetchedRef.current = true;
     if (!initialUsers || initialUsers.length === 0) {
-      fetchDirectoryData(false);
+      fetchDirectoryData(false, false);
     }
+  }, []);
+
+  // Real-time auto-sync every 8s when tab is active + on window focus
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible" && !loadingRef.current) {
+        fetchDirectoryData(false, true);
+      }
+    }, 8000);
+
+    const onFocus = () => {
+      if (!loadingRef.current) {
+        fetchDirectoryData(false, true);
+      }
+    };
+    window.addEventListener("focus", onFocus);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+    };
   }, []);
 
   const collegeMap = useMemo(() => {
@@ -455,7 +484,7 @@ export default function UsersAndLogsView({
       });
       setShowCreateModal(false);
       setCreateForm({ name: "", email: "", role: "admin", college_id: "" });
-      await fetchDirectoryData(true);
+      await fetchDirectoryData(true, false);
     } catch (err) {
       setCreateError(err?.message || "Failed to create account.");
     } finally {
@@ -537,7 +566,7 @@ export default function UsersAndLogsView({
             </p>
           </div>
           <button
-            onClick={() => fetchDirectoryData(true)}
+            onClick={() => fetchDirectoryData(true, false)}
             className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium ${subSurface}`}
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
@@ -609,7 +638,7 @@ export default function UsersAndLogsView({
             Global Identity &amp; Access Directory
           </h1>
           <p className={`text-xs mt-0.5 ${mutedText}`}>
-            Centralized user governance across tenants — filter by role, bulk-manage access, or click any row to inspect
+            Centralized user governance across tenants — live sync active every 8s
           </p>
         </div>
 
@@ -639,7 +668,7 @@ export default function UsersAndLogsView({
             Export CSV
           </button>
           <button
-            onClick={() => fetchDirectoryData(true)}
+            onClick={() => fetchDirectoryData(true, false)}
             className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer ${subSurface}`}
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
@@ -653,7 +682,7 @@ export default function UsersAndLogsView({
           <span>{fetchError}</span>
           <button
             type="button"
-            onClick={() => fetchDirectoryData(true)}
+            onClick={() => fetchDirectoryData(true, false)}
             className="px-3 py-1 rounded-lg bg-rose-600 text-white font-semibold"
           >
             Retry
@@ -1239,7 +1268,7 @@ export default function UsersAndLogsView({
           dark={dark}
           isModal={true}
           onClose={() => setShowUploadModal(false)}
-          onSuccess={() => fetchDirectoryData(true)}
+          onSuccess={() => fetchDirectoryData(true, false)}
         />
       )}
 

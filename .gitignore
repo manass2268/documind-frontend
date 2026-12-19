@@ -34,3 +34,4 @@ dist-ssr
 # 🚫 Secret Scripts (Prevent data leak)
 UploadStudents.jsx
 src/components/UploadStudents.jsx
+.neon
